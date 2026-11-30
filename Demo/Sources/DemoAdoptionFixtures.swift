@@ -26,6 +26,8 @@ struct DemoAdoptionFixtures: View {
             case "reply-summary": DemoReplySummary(isOn: true)
             case "reply-summary-off": DemoReplySummary(isOn: false)
             case "composer-paste": DemoComposerPaste()
+            case "composer-return-focus": DemoComposerReturnFocus()
+            case "composer-return-focus-keep": DemoComposerReturnFocus(clearsFocusOnSend: false)
             case "composer-send-now": DemoComposerSendNow()
             case "composer-sending": DemoComposerSendNow(draft: "One more thing", isSending: true)
             case "model-picker": DemoModelPickerScreen(mode: .full)

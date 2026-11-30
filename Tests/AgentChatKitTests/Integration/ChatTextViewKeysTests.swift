@@ -1,5 +1,6 @@
 #if os(iOS)
 @testable import AgentChatKit
+import SwiftUI
 import Testing
 import UIKit
 
@@ -57,6 +58,81 @@ struct ChatTextViewKeysTests {
         #expect(returns(view).isEmpty)
         view.returnPressed(command)
         #expect(sent == 0)
+    }
+
+    private struct ComposerHost: View {
+        @State var draft = ""
+        @State var isSending = false
+        @FocusState var focused: Bool
+        let onSent: (String) -> Void
+
+        var body: some View {
+            SessionComposer(
+                draft: $draft, isSending: isSending,
+                send: {
+                    let words = draft
+                    draft = ""
+                    focused = false
+                    onSent(words)
+                },
+                focused: $focused
+            )
+            .composerBar()
+        }
+    }
+
+    private func findPictureTextView(in view: UIView) -> PictureTextView? {
+        if let textView = view as? PictureTextView {
+            return textView
+        }
+        for subview in view.subviews {
+            if let found = findPictureTextView(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private func waitUntil(timeout: Duration = .seconds(2), _ condition: () -> Bool) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() {
+            if ContinuousClock.now >= deadline {
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
+    @Test func returnSendKeepsFirstResponderEvenWhenHostClearsFocus() async throws {
+        var sent: [String] = []
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIHostingController(rootView: ComposerHost { sent.append($0) })
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        _ = await waitUntil { findPictureTextView(in: root.view) != nil }
+        let textView = try #require(findPictureTextView(in: root.view))
+        #expect(textView.becomeFirstResponder())
+        #expect(await waitUntil { textView.isFirstResponder })
+
+        textView.insertText("First reply")
+        try await Task.sleep(for: .milliseconds(50))
+        let returnCommand = try #require(returns(textView).first { $0.modifierFlags.isEmpty })
+        textView.returnPressed(returnCommand)
+        #expect(await waitUntil { sent == ["First reply"] && textView.text.isEmpty })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await waitUntil { textView.isFirstResponder })
+
+        // Immediately type and send a second message without re-focusing.
+        textView.insertText("Second reply")
+        try await Task.sleep(for: .milliseconds(50))
+        textView.returnPressed(returnCommand)
+        #expect(await waitUntil { sent == ["First reply", "Second reply"] && textView.text.isEmpty })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await waitUntil { textView.isFirstResponder })
     }
 }
 #endif

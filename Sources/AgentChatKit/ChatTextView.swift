@@ -25,6 +25,20 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+/// Holds a weak reference to the iOS text view so `SessionComposer` can restore first responder right after a
+/// hardware-keyboard Return send if SwiftUI or the host dropped focus.
+@MainActor
+final class ChatTextViewHandle {
+    weak var textView: PictureTextView?
+
+    func focusTextView() {
+        guard let textView, textView.window != nil, !textView.isFirstResponder else {
+            return
+        }
+        _ = textView.becomeFirstResponder()
+    }
+}
+
 /// The phone's message field. A UIKit text view, because only a text view of its own can offer Paste for a picture:
 /// with `pastePicture`, Paste with a picture and no words on the clipboard hands each picture over; words paste as
 /// always. Grows to `maxLines`, then scrolls, and keeps `focused` and the keyboard in step both ways.
@@ -36,6 +50,9 @@ struct ChatTextView: UIViewRepresentable {
     let pastePicture: (@MainActor @Sendable (Data) -> Void)?
     /// Return and Command-Return on a hardware keyboard (`ReturnKey`).
     let send: () -> Void
+    let isPreservingFocus: Bool
+    let handle: ChatTextViewHandle
+    let onEndEditing: () -> Void
 
     func makeUIView(context: Context) -> PictureTextView {
         let view = PictureTextView()
@@ -48,11 +65,13 @@ struct ChatTextView: UIViewRepresentable {
         view.isScrollEnabled = false
         view.accessibilityIdentifier = "sessionReplyField"
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        handle.textView = view
         return view
     }
 
     func updateUIView(_ view: PictureTextView, context: Context) {
         context.coordinator.parent = self
+        handle.textView = view
         if view.text != text {
             view.text = text
         }
@@ -64,13 +83,28 @@ struct ChatTextView: UIViewRepresentable {
             wants: wantsFocus, last: context.coordinator.lastFocused, isFirstResponder: view.isFirstResponder
         )
         context.coordinator.lastFocused = wantsFocus
+        if wantsFocus || isPreservingFocus {
+            context.coordinator.focusTask?.cancel()
+            context.coordinator.focusTask = nil
+        }
         if let move {
+            // Do not resign first responder during the brief window right after a Return/Enter send.
+            if move == .give, isPreservingFocus {
+                return
+            }
             // After this update: a view not yet in a window can't take the keyboard.
             let coordinator = context.coordinator
-            Task { @MainActor in
+            coordinator.focusTask?.cancel()
+            coordinator.focusTask = Task { @MainActor in
+                guard !Task.isCancelled else {
+                    return
+                }
                 if move == .give {
+                    guard !coordinator.parent.focused.wrappedValue, !coordinator.parent.isPreservingFocus else {
+                        return
+                    }
                     _ = view.resignFirstResponder()
-                } else if !view.becomeFirstResponder() {
+                } else if coordinator.parent.focused.wrappedValue, !view.becomeFirstResponder() {
                     // Not taken: the next update asks again.
                     coordinator.lastFocused = nil
                 }
@@ -95,6 +129,7 @@ struct ChatTextView: UIViewRepresentable {
         var parent: ChatTextView
         /// `focused` at the previous update, so only a change of it moves the keyboard (`ChatFieldFocus`).
         var lastFocused: Bool?
+        var focusTask: Task<Void, Never>?
 
         init(parent: ChatTextView) {
             self.parent = parent
@@ -114,6 +149,7 @@ struct ChatTextView: UIViewRepresentable {
             if parent.focused.wrappedValue {
                 parent.focused.wrappedValue = false
             }
+            parent.onEndEditing()
         }
     }
 }

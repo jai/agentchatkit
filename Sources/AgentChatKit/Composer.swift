@@ -15,6 +15,12 @@ import UIKit
 public struct SessionComposer: View {
     /// From the field's bottom up to the middle of its last line: its padding and half a line.
     @ScaledMetric(relativeTo: .body) private var lineMiddle = 20.0
+    @State private var returnFocus = ComposerReturnFocus()
+    #if os(macOS)
+    @State private var place = ComposerPlace()
+    #else
+    @State private var textViewHandle = ChatTextViewHandle()
+    #endif
     @Binding public var draft: String
     public let isSending: Bool
     public let send: () -> Void
@@ -58,6 +64,56 @@ public struct SessionComposer: View {
         }
     }
 
+    /// Sends from Return / Enter and keeps keyboard focus in the field so the user can immediately type the next
+    /// message, even when the host's `send` clears `focused` or the post-send view update drops first responder.
+    private func sendFromReturn() {
+        guard canSend else {
+            return
+        }
+        let token = returnFocus.beginSend()
+        send()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard returnFocus.finish(generation: token) else {
+                return
+            }
+            restoreComposerFocus()
+        }
+    }
+
+    private func handleUnexpectedFocusLoss() {
+        guard returnFocus.shouldRestoreOnFocusLoss else {
+            return
+        }
+        let token = returnFocus.generation
+        Task { @MainActor in
+            await nextMainTurn()
+            guard returnFocus.isCurrent(generation: token) else {
+                return
+            }
+            restoreComposerFocus()
+        }
+    }
+
+    private func restoreComposerFocus() {
+        if !focused.wrappedValue {
+            focused.wrappedValue = true
+        }
+        #if os(macOS)
+        place.focusTextField()
+        #else
+        textViewHandle.focusTextView()
+        #endif
+    }
+
+    private func nextMainTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async {
+                continuation.resume()
+            }
+        }
+    }
+
     private var canSend: Bool {
         !isSending && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachments?.isEmpty == false)
     }
@@ -67,7 +123,8 @@ public struct SessionComposer: View {
         #if os(iOS)
         ChatTextView(text: $draft, placeholder: placeholder, focused: focused, maxLines: 5,
                      pastePicture: attachments.map { box in { data in Task { await box.add(data) } } },
-                     send: sendIfReady)
+                     send: sendFromReturn, isPreservingFocus: returnFocus.isPreserving, handle: textViewHandle,
+                     onEndEditing: handleUnexpectedFocusLoss)
             .overlay(alignment: .topLeading) {
                 if draft.isEmpty {
                     Text(placeholder)
@@ -81,7 +138,7 @@ public struct SessionComposer: View {
         TextField(placeholder, text: $draft, axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(1...5)
-            .sendsOnReturn(sendIfReady)
+            .sendsOnReturn(sendFromReturn)
         #endif
     }
 
@@ -96,8 +153,21 @@ public struct SessionComposer: View {
             field
         }
         .chatBarWidth()
+        .onChange(of: focused.wrappedValue) { _, isFocused in
+            if !isFocused {
+                handleUnexpectedFocusLoss()
+            }
+        }
+        .onDisappear {
+            returnFocus.cancel()
+        }
         #if os(macOS)
-        .modifier(OptionalCommandV(attachments: attachments))
+        .onKeyPress(.escape, phases: .down) { _ in
+            returnFocus.cancel()
+            return .ignored
+        }
+        .background(ComposerPlaceView(place: place))
+        .modifier(OptionalCommandV(attachments: attachments, place: place))
         #endif
     }
 
@@ -245,10 +315,11 @@ extension View {
 #if os(macOS)
 private struct OptionalCommandV: ViewModifier {
     let attachments: ComposerAttachments?
+    let place: ComposerPlace
 
     func body(content: Content) -> some View {
         if let attachments {
-            content.modifier(CommandVPictures(attachments: attachments))
+            content.modifier(CommandVPictures(attachments: attachments, place: place))
         } else {
             content
         }

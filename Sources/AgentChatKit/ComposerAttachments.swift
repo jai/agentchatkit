@@ -577,12 +577,11 @@ enum ClipboardPicture {
 /// trusting the host's focus flag, which did not follow the Mac's field: ⌘V pasted words only (jai/agentchatkit#10).
 struct CommandVPictures: ViewModifier {
     let attachments: ComposerAttachments
+    let place: ComposerPlace
     @State private var monitor: Any?
-    @State private var place = ComposerPlace()
 
     func body(content: Content) -> some View {
         content
-            .background(ComposerPlaceView(place: place))
             .onAppear { start() }
             .onDisappear { stop() }
     }
@@ -624,9 +623,35 @@ final class ComposerPlace {
         }
         return cursor.convert(cursor.bounds, to: nil).intersects(view.convert(view.bounds, to: nil))
     }
+
+    /// Restores the window's text cursor to this composer's text field when the window is still visible and focus
+    /// drifted away right after a Return send.
+    func focusTextField() {
+        guard let view, let window = view.window, window.isVisible, !holdsTextCursor(of: window),
+              let contentView = window.contentView else {
+            return
+        }
+        let composerRect = view.convert(view.bounds, to: nil)
+        if let field = Self.textField(in: contentView, intersecting: composerRect) {
+            _ = window.makeFirstResponder(field)
+        }
+    }
+
+    private static func textField(in root: NSView, intersecting rect: NSRect) -> NSTextField? {
+        if let field = root as? NSTextField, field.acceptsFirstResponder,
+           field.convert(field.bounds, to: nil).intersects(rect) {
+            return field
+        }
+        for subview in root.subviews {
+            if let found = textField(in: subview, intersecting: rect) {
+                return found
+            }
+        }
+        return nil
+    }
 }
 
-private struct ComposerPlaceView: NSViewRepresentable {
+struct ComposerPlaceView: NSViewRepresentable {
     let place: ComposerPlace
 
     func makeNSView(context: Context) -> NSView {

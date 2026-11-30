@@ -41,11 +41,11 @@ extension ReturnKey.Modifiers {
 }
 
 extension View {
-    /// The Mac's Return in a message field (`ReturnKey`): Return and Command-Return send; Shift-Return and
-    /// Option-Return start a new line at the cursor. The phone's field takes its keys itself (`ChatTextView`).
+    /// The Mac's Return in a message field (`ReturnKey`): Return, numpad Enter and Command-Return send; Shift-Return
+    /// and Option-Return start a new line at the cursor. The phone's field takes its keys itself (`ChatTextView`).
     public func sendsOnReturn(_ send: @escaping () -> Void) -> some View {
         #if os(macOS)
-        onKeyPress(.return, phases: .down) { press in
+        onKeyPress(keys: [.return, KeyEquivalent("\u{3}")], phases: .down) { press in
             // While a word is being composed (Japanese, Chinese), Return confirms it: the field keeps it.
             if (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true {
                 return .ignored
@@ -63,5 +63,50 @@ extension View {
         #else
         self
         #endif
+    }
+}
+
+/// Tracks the brief window after a Return/Enter send in which `SessionComposer` keeps keyboard focus in the field,
+/// even if a host's `send` closure clears its focus binding or the post-send view update drops first responder.
+/// Any later explicit dismissal (Escape, clicking or tapping outside, scrolling) runs once the window is closed and
+/// releases focus cleanly.
+struct ComposerReturnFocus: Equatable, Sendable {
+    private(set) var generation: UInt64 = 0
+    private(set) var isPreserving = false
+
+    /// Starts a preservation window for a Return/Enter send and returns its generation token.
+    mutating func beginSend() -> UInt64 {
+        generation &+= 1
+        isPreserving = true
+        return generation
+    }
+
+    /// Whether a focus drop occurring right now falls inside the active Return/Enter preservation window.
+    /// Does not close the window early because SwiftUI's `@FocusState` change and UIKit/AppKit's actual responder
+    /// resign can arrive in separate turns after a single `send()`.
+    var shouldRestoreOnFocusLoss: Bool {
+        isPreserving
+    }
+
+    /// Closes the window for `token` after the post-send update settles.
+    /// Returns `true` if this send's window was still open so a fallback focus check should run.
+    mutating func finish(generation token: UInt64) -> Bool {
+        guard generation == token else {
+            return false
+        }
+        let wasPreserving = isPreserving
+        isPreserving = false
+        return wasPreserving
+    }
+
+    /// Whether a deferred restore scheduled for `token` is still valid.
+    func isCurrent(generation token: UInt64) -> Bool {
+        generation == token
+    }
+
+    /// Cancels any in-flight preservation or pending restore (for example when the composer disappears).
+    mutating func cancel() {
+        generation &+= 1
+        isPreserving = false
     }
 }
