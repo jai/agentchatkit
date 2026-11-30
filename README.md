@@ -43,6 +43,22 @@ Around the chat, `ChatStatusLine(_:tone:systemImage:action:identifier:)` is one 
 composer slot: a problem with Retry, an agent offline, a send error, or a context chip with Clear. `ChatCostLine(spent:
 limit:)` reads "$0.42 so far, of $2".
 
+## Model and reasoning picker
+
+Pass an optional `modelPicker: ModelPicker?` to `SessionComposer` to show `ModelReasoningChip` above the reply field.
+Omit it (or pass an empty `ModelReasoning.models` / `nil` model) to hide the chip completely.
+
+- `ModelReasoning` holds the harness's offered `models` (each with `id`, `label`, optional `short`, optional menu
+  `detail`, and optional `efforts`), the current `model`, current `effort`, and optional `fast` flag.
+- `ModelReasoning.applying(_:defaultEffort:)` / `apply(_:defaultEffort:)` restricts picks to the harness's offered
+  models and reasoning levels, clearing `effort` for models without levels and clamping unsupported efforts onto the
+  newly chosen model's scale.
+- `ModelReasoningChip` shows a compact capsule menu (`Sonnet 5.5 · medium ⌄`), hides the Reasoning section when the
+  selected model has at most one reasoning level, hides the Model section when only one model is offered, and renders a
+  non-interactive label when neither can change.
+- Use `ModelPicker(options:pick:)` for async host persistence, `ModelPicker(options:onPick:)` for synchronous callbacks,
+  or `ModelPicker(options: $selection, defaultEffort:)` for local harness state.
+
 In a chat list, `ChatAgentStateLine(.working("Reading")|.needsYou|.idle|.offline)` is a row's agent state (put it in
 `ChatThreadRow`'s accessory), and `ChatThreadList(...).emptyText("No chats yet")` stands in for no rows; a list that
 failed to load shows a `ChatStatusLine` with Retry in its header. `ChatLoadEarlier(isLoading:load:)` goes in a chat's

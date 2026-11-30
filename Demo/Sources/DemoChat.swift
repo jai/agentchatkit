@@ -84,16 +84,7 @@ final class DemoChat: Identifiable {
     /// Asks the host to change the model or its reasoning; the chip shows the change once this returns.
     func pick(_ pick: ModelReasoning.Pick) async throws {
         try await pace.wait(pace.step)
-        switch pick {
-        case let .model(id):
-            options.model = id
-            let levels = options.efforts.map(\.id)
-            if !levels.contains(options.effort ?? "") {
-                options.effort = levels.contains("high") ? "high" : levels.last
-            }
-        case let .effort(id):
-            options.effort = id
-        }
+        options.apply(pick, defaultEffort: "high")
     }
 
     private func setTicks(_ ticks: DeliveryTicks, on id: String) {

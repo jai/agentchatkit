@@ -28,6 +28,10 @@ struct DemoAdoptionFixtures: View {
             case "composer-paste": DemoComposerPaste()
             case "composer-send-now": DemoComposerSendNow()
             case "composer-sending": DemoComposerSendNow(draft: "One more thing", isSending: true)
+            case "model-picker": DemoModelPickerScreen(mode: .full)
+            case "model-picker-single-effort": DemoModelPickerScreen(mode: .singleEffort)
+            case "model-picker-locked": DemoModelPickerScreen(mode: .locked)
+            case "model-picker-omitted": DemoModelPickerScreen(mode: .omitted)
             case "video": DemoVideoScreen()
             default: ContentUnavailableView("Unknown fixture", systemImage: "questionmark")
             }

@@ -11,6 +11,7 @@ struct DemoExtractionHome: View {
             NavigationLink("Question") { DemoQuestionScreen() }
             NavigationLink("Sent screenshots") { DemoScreenshotsScreen() }
             NavigationLink("Videos") { DemoVideoScreen() }
+            NavigationLink("Model & reasoning") { DemoModelPickerScreen() }
         }
         .navigationTitle("Shared pieces")
     }

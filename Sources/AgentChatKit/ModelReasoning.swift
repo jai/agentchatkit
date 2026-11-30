@@ -8,6 +8,8 @@ public struct ModelReasoning: Equatable, Sendable {
         public var label: String
         /// Its name on the chip, where shorter than `label` ("Opus 5.5" for "Claude Opus 5.5").
         public var short: String?
+        /// Optional short hint shown under `label` in the Model picker (for example, speed or capability).
+        public var detail: String?
         /// Its reasoning levels: empty for a model without them (Haiku); `nil` where the host doesn't know them.
         public var efforts: [Effort]?
 
@@ -15,6 +17,15 @@ public struct ModelReasoning: Equatable, Sendable {
             self.id = id
             self.label = label
             self.short = short
+            detail = nil
+            self.efforts = efforts
+        }
+
+        public init(id: String, label: String, short: String? = nil, detail: String?, efforts: [Effort]?) {
+            self.id = id
+            self.label = label
+            self.short = short
+            self.detail = detail
             self.efforts = efforts
         }
     }
@@ -57,6 +68,21 @@ public struct ModelReasoning: Equatable, Sendable {
         current?.efforts ?? []
     }
 
+    /// Whether the harness offers more than one model to switch between.
+    public var canPickModel: Bool {
+        models.count > 1
+    }
+
+    /// Whether the current model offers more than one reasoning level to switch between.
+    public var canPickEffort: Bool {
+        efforts.count > 1
+    }
+
+    /// Whether the chip has at least one model or reasoning choice the user can change.
+    public var canPick: Bool {
+        canPickModel || canPickEffort
+    }
+
     /// The chip's words: "Opus · high", with "fast" after them while fast mode is on, and no level for a model
     /// without them. `nil`, and no chip, with no model choices or no current model.
     public var chip: String? {
@@ -65,10 +91,56 @@ public struct ModelReasoning: Equatable, Sendable {
         }
         let name = current.map { $0.short ?? $0.label } ?? model
         let level: String? = switch current?.efforts {
-        case .some(let levels): levels.first { $0.id == effort }?.label.lowercased()
+        case let .some(levels): levels.first { $0.id == effort }?.label.lowercased()
         case .none: effort
         }
         return [name, level, fast ? "fast" : nil].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// Returns a copy with `pick` applied within the harness's offered models and reasoning levels. Switching to a
+    /// model that doesn't support the previous effort clears it when the model has no levels, uses `defaultEffort` when
+    /// valid for the new model, clamps along the previous model's ordered effort scale, or falls back to the last level.
+    public func applying(_ pick: Pick, defaultEffort: String? = nil) -> ModelReasoning {
+        var copy = self
+        copy.apply(pick, defaultEffort: defaultEffort)
+        return copy
+    }
+
+    /// Applies `pick` in place within the harness's offered models and reasoning levels.
+    public mutating func apply(_ pick: Pick, defaultEffort: String? = nil) {
+        switch pick {
+        case let .model(id):
+            guard let nextModel = models.first(where: { $0.id == id }) else {
+                return
+            }
+            let previousEfforts = current?.efforts
+            let previousEffort = effort
+            model = id
+            switch nextModel.efforts {
+            case .none:
+                break
+            case let .some(levels) where levels.isEmpty:
+                effort = nil
+            case let .some(levels):
+                if let previousEffort, levels.contains(where: { $0.id == previousEffort }) {
+                    effort = previousEffort
+                } else if let defaultEffort, levels.contains(where: { $0.id == defaultEffort }) {
+                    effort = defaultEffort
+                } else if let previousEffort,
+                          let previousIndex = previousEfforts?.firstIndex(where: { $0.id == previousEffort }) {
+                    effort = levels[min(previousIndex, levels.count - 1)].id
+                } else {
+                    effort = levels.last?.id
+                }
+            }
+        case let .effort(id):
+            if let levels = current?.efforts {
+                guard levels.contains(where: { $0.id == id }) else {
+                    return
+                }
+            }
+            effort = id
+        }
     }
 }
 
@@ -84,11 +156,26 @@ public struct ModelPicker {
         self.options = options
         self.pick = pick
     }
+
+    /// A picker whose host handles picks synchronously without failing.
+    public init(options: ModelReasoning, onPick: @escaping @MainActor (ModelReasoning.Pick) -> Void) {
+        self.options = options
+        pick = { onPick($0) }
+    }
+
+    /// A picker backed by a host binding: picks apply immediately through `ModelReasoning.applying(_:defaultEffort:)`.
+    public init(options: Binding<ModelReasoning>, defaultEffort: String? = nil) {
+        self.options = options.wrappedValue
+        pick = { choice in
+            options.wrappedValue = options.wrappedValue.applying(choice, defaultEffort: defaultEffort)
+        }
+    }
 }
 
 /// A chat's model and reasoning by its reply box: "Opus · high", with "fast" while fast mode is on. A tap opens the
-/// Model and Reasoning pickers; a model without levels (Haiku) has no Reasoning. While a pick is on its way the chip
-/// waits, with a spinner, for the host's answer. No model choices, no chip.
+/// Model and Reasoning pickers; a model with at most one level has no Reasoning section, and a single fixed model with
+/// at most one level renders as a quiet non-interactive label. While a pick is on its way the chip waits, with a
+/// spinner, for the host's answer. No model choices, no chip.
 public struct ModelReasoningChip: View {
     @Environment(\.chatTheme) private var theme
     public let picker: ModelPicker
@@ -102,15 +189,24 @@ public struct ModelReasoningChip: View {
     public var body: some View {
         if let chip = picker.options.chip {
             HStack(spacing: ChatSpace.sm) {
-                SteadyMenu(
-                    picker.options, look: ChipFace.Look(words: chip, isSetting: isSetting),
-                    perform: { pick in Task { await set(pick) } },
-                    rows: { ModelReasoningRows(options: $0, choose: $1) }, face: { ChipFace(look: $0) }
-                )
-                .modifier(ChipStyle())
-                .disabled(isSetting)
-                .accessibilityLabel("Model and reasoning: \(chip)")
-                .accessibilityIdentifier("modelReasoningChip")
+                if picker.options.canPick {
+                    SteadyMenu(
+                        picker.options,
+                        look: ChipFace.Look(words: chip, isSetting: isSetting, isInteractive: true),
+                        perform: { pick in Task { await set(pick) } },
+                        rows: { ModelReasoningRows(options: $0, choose: $1) },
+                        face: { ChipFace(look: $0) }
+                    )
+                    .modifier(ChipStyle())
+                    .disabled(isSetting)
+                    .accessibilityLabel("Model and reasoning: \(chip)")
+                    .accessibilityIdentifier("modelReasoningChip")
+                } else {
+                    ChipFace(look: ChipFace.Look(words: chip, isSetting: false, isInteractive: false))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Model and reasoning: \(chip)")
+                        .accessibilityIdentifier("modelReasoningChip")
+                }
                 if let failure {
                     Text(failure)
                         .font(theme.font(.caption))
@@ -136,15 +232,18 @@ public struct ModelReasoningChip: View {
 /// Empty, so the same at each redraw (`AttachStyle`).
 private struct ChipStyle: ViewModifier {
     func body(content: Content) -> some View {
-        content.buttonStyle(.plain)
+        content
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
     }
 }
 
-/// The chip itself: its words, and a spinner while a pick is on its way.
+/// The chip itself: its words, a subtle chevron when interactive, and a spinner while a pick is on its way.
 private struct ChipFace: View {
     struct Look: Equatable {
         let words: String
         let isSetting: Bool
+        let isInteractive: Bool
     }
 
     @Environment(\.chatTheme) private var theme
@@ -153,9 +252,14 @@ private struct ChipFace: View {
     var body: some View {
         HStack(spacing: ChatSpace.xs) {
             Text(look.words)
+                .multilineTextAlignment(.leading)
             if look.isSetting {
                 ProgressView()
                     .controlSize(.mini)
+            } else if look.isInteractive {
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
             }
         }
         .font(theme.font(.caption2).weight(.semibold))
@@ -163,38 +267,45 @@ private struct ChipFace: View {
         .padding(.horizontal, ChatSpace.sm)
         .padding(.vertical, ChatSpace.xs)
         .background(theme.groundFill, in: .capsule)
+        .contentShape(.capsule)
     }
 }
 
-/// The chip's menu: the models, and the model's levels.
+/// The chip's menu: the models (when more than one), and the model's levels (when more than one).
 private struct ModelReasoningRows: View {
     let options: ModelReasoning
     let choose: (ModelReasoning.Pick) -> Void
 
     var body: some View {
-        Section("Model") {
-            Picker("Model", selection: choice(options.model, pick: ModelReasoning.Pick.model)) {
-                ForEach(options.models) { Text($0.label).tag($0.id) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        }
-        if !options.efforts.isEmpty {
-            Section("Reasoning") {
-                Picker("Reasoning", selection: choice(options.effort, pick: ModelReasoning.Pick.effort)) {
-                    ForEach(options.efforts) { Text($0.label).tag($0.id) }
+        if options.canPickModel {
+            Section("Model") {
+                ForEach(options.models) { model in
+                    Toggle(isOn: selected(model.id, held: options.model, pick: ModelReasoning.Pick.model)) {
+                        Text(model.label)
+                        if let detail = model.detail, !detail.isEmpty {
+                            Text(detail)
+                        }
+                    }
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
+            }
+        }
+        if options.canPickEffort {
+            Section("Reasoning") {
+                ForEach(options.efforts) { effort in
+                    Toggle(isOn: selected(effort.id, held: options.effort, pick: ModelReasoning.Pick.effort)) {
+                        Text(effort.label)
+                    }
+                }
             }
         }
     }
 
-    /// A picker's choice: the option as the host holds it; picking another asks the host to set it.
-    private func choice(_ held: String?, pick: @escaping (String) -> ModelReasoning.Pick) -> Binding<String> {
-        Binding(get: { held ?? "" }, set: { picked in
-            if picked != held {
-                choose(pick(picked))
+    private func selected(
+        _ id: String, held: String?, pick: @escaping (String) -> ModelReasoning.Pick
+    ) -> Binding<Bool> {
+        Binding(get: { held == id }, set: { isOn in
+            if isOn, held != id {
+                choose(pick(id))
             }
         })
     }
