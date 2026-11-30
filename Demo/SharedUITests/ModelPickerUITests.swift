@@ -5,7 +5,11 @@ import XCTest
 @MainActor
 final class ModelPickerUITests: FixtureUITestCase {
     private var chip: XCUIElement {
+        #if os(macOS)
+        app.menuButtons["modelReasoningChip"].firstMatch
+        #else
         app.buttons["modelReasoningChip"].firstMatch
+        #endif
     }
 
     private func menuOption(_ title: String) -> XCUIElement {
@@ -69,7 +73,7 @@ final class ModelPickerUITests: FixtureUITestCase {
         let lockedChip = element("modelReasoningChip")
         XCTAssertTrue(lockedChip.waitForExistence(timeout: 10))
         wait(lockedChip, "label == 'Model and reasoning: Sonnet 5.5 · low'")
-        XCTAssertFalse(app.buttons["modelReasoningChip"].exists, "Single locked model+effort must not render a menu button")
+        XCTAssertFalse(chip.exists, "Single locked model+effort must not render a menu button")
 
         launch("model-picker-omitted")
         XCTAssertTrue(element("sessionReplyField").waitForExistence(timeout: 10))

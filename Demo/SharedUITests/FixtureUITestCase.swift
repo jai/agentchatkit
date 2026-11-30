@@ -44,9 +44,11 @@ class FixtureUITestCase: XCTestCase {
 
     func wait(_ element: XCUIElement, _ predicate: String, timeout: TimeInterval = 6) {
         #if os(macOS)
-        // AppKit StaticText exposes its visible words as value; controls still use label.
+        // AppKit StaticText exposes its visible words as value; MenuButton/MenuItem use title; other controls use label.
         let textPredicate = predicate.contains("label")
-            ? "(\(predicate)) OR (\(predicate.replacingOccurrences(of: "label", with: "value")))" : predicate
+            ? "(\(predicate)) OR (\(predicate.replacingOccurrences(of: "label", with: "value")))"
+            + " OR (\(predicate.replacingOccurrences(of: "label", with: "title")))"
+            : predicate
         #else
         let textPredicate = predicate
         #endif
