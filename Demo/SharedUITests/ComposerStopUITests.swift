@@ -65,10 +65,18 @@ final class ComposerStopUITests: FixtureUITestCase {
 
     func testStopPendingStateShowsStoppingAndDebouncesTaps() {
         launch("composer-stop-pending")
-        XCTAssertTrue(stopButton.waitForExistence(timeout: 10))
-        wait(stopButton, "value == 'Stopping'")
+        #if os(macOS)
+        // On macOS, a pending button displaying an active ProgressView exposes its NSProgressIndicator role.
+        let pendingStop = app.activityIndicators["sessionReplyStop"]
+        XCTAssertTrue(pendingStop.waitForExistence(timeout: 10))
+        wait(pendingStop, "label == 'Stop'")
+        #else
+        let pendingStop = stopButton
+        XCTAssertTrue(pendingStop.waitForExistence(timeout: 10))
+        wait(pendingStop, "value == 'Stopping'")
+        #endif
         // Direct coordinate tap/click must be ignored while stopping.
-        let center = stopButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let center = pendingStop.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         #if os(macOS)
         center.click()
         #else
