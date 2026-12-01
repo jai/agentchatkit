@@ -209,6 +209,8 @@ public struct ChatTheme: Sendable {
         public var reply = "square.and.pencil"
         /// Back to a chat's newest words, from higher up it (`ChatView`).
         public var scrollToEnd = "arrow.down"
+        /// Interrupting an active agent turn (`SessionComposer`).
+        public var stop = "stop.fill"
 
         public init() {}
     }

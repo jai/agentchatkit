@@ -34,7 +34,8 @@ struct DemoChatScreen: View {
             SessionComposer(
                 draft: $chat.draft, isSending: chat.isSending, send: chat.sendDraft, focused: $focused,
                 attachments: chat.attachments,
-                modelPicker: ModelPicker(options: chat.options, pick: chat.pick)
+                modelPicker: ModelPicker(options: chat.options, pick: chat.pick),
+                stop: chat.isWorking ? ComposerStop(action: chat.stop) : nil
             )
             .composerBar()
         }

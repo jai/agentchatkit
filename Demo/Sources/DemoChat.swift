@@ -81,6 +81,13 @@ final class DemoChat: Identifiable {
         }
     }
 
+    /// Stops the current agent turn.
+    func stop() {
+        work?.cancel()
+        work = nil
+        activity = nil
+    }
+
     /// Asks the host to change the model or its reasoning; the chip shows the change once this returns.
     func pick(_ pick: ModelReasoning.Pick) async throws {
         try await pace.wait(pace.step)
@@ -103,18 +110,36 @@ final class DemoChat: Identifiable {
         }
         activity = "Thinking"
         for step in reply.steps {
+            guard !Task.isCancelled else {
+                activity = nil
+                return
+            }
             switch step {
             case let .think(doing):
                 activity = doing
-                try? await pace.wait(pace.step)
+                do {
+                    try await pace.wait(pace.step)
+                } catch {
+                    activity = nil
+                    return
+                }
             case let .tool(name, summary, doing):
                 activity = doing
-                try? await pace.wait(pace.step)
+                do {
+                    try await pace.wait(pace.step)
+                } catch {
+                    activity = nil
+                    return
+                }
                 messages.append(ChatMessage(id: nextID("tool"), role: .tool(name: name), text: summary))
             case let .say(text):
                 activity = "Writing"
                 await stream(text)
             }
+        }
+        guard !Task.isCancelled else {
+            activity = nil
+            return
         }
         lastReply = reply
         activity = nil
@@ -128,7 +153,11 @@ final class DemoChat: Identifiable {
             return
         }
         for chunk in Self.chunks(of: text, size: pace.chunk) {
-            try? await pace.wait(pace.word)
+            do {
+                try await pace.wait(pace.word)
+            } catch {
+                return
+            }
             messages[index].text += chunk
         }
     }

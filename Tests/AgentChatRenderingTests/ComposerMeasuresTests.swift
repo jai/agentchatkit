@@ -18,19 +18,24 @@ struct ComposerMeasuresTests {
 
     private struct Bar: View {
         @FocusState private var focused: Bool
+        let draft: String
         let attachments: ComposerAttachments?
+        let stop: ComposerStop?
 
         var body: some View {
-            SessionComposer(draft: .constant("Words"), isSending: false, send: {}, focused: $focused,
-                            attachments: attachments)
+            SessionComposer(draft: .constant(draft), isSending: false, send: {}, focused: $focused,
+                            attachments: attachments, stop: stop)
         }
     }
 
     /// How wide the field is in a bar of 400 pt, with the theme's body font at `size`: what its buttons leave it.
-    private static func fieldWidth(bodyFont size: CGFloat, attachments: ComposerAttachments? = nil) async throws -> CGFloat {
+    private static func fieldWidth(
+        bodyFont size: CGFloat, draft: String = "Words", attachments: ComposerAttachments? = nil,
+        stop: ComposerStop? = nil
+    ) async throws -> CGFloat {
         let theme = ChatTheme(font: { _ in .system(size: size) })
         let frame = CGRect(x: 0, y: 0, width: 400, height: 200)
-        let bar = Bar(attachments: attachments).chatTheme(theme).font(theme.font(.body))
+        let bar = Bar(draft: draft, attachments: attachments, stop: stop).chatTheme(theme).font(theme.font(.body))
         #if os(macOS)
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -76,6 +81,14 @@ struct ComposerMeasuresTests {
         let standard = try await Self.fieldWidth(bodyFont: Self.standardFont, attachments: ComposerAttachments())
         let bigger = try await Self.fieldWidth(bodyFont: Self.standardFont * 1.5, attachments: ComposerAttachments())
         #expect(abs(standard - bigger - 22) <= 1, "the field is \(standard) pt, then \(bigger)")
+    }
+
+    /// Stop occupies the exact same trailing circular slot as Send: zero field-width jump when switching between them.
+    @Test func theStopButtonMatchesSendWidthWithZeroLayoutJump() async throws {
+        let stop = ComposerStop(isWorking: true) {}
+        let stopField = try await Self.fieldWidth(bodyFont: Self.standardFont, draft: "", stop: stop)
+        let sendField = try await Self.fieldWidth(bodyFont: Self.standardFont, draft: "Words", stop: stop)
+        #expect(abs(stopField - sendField) <= 1, "Stop left \(stopField) pt, Send left \(sendField) pt")
     }
 
     #if os(macOS)

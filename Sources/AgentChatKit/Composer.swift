@@ -12,10 +12,15 @@ import UIKit
 /// With `attachments`, a paperclip beside the field adds screenshots from Photos or Files, and from the clipboard while
 /// it holds a picture (its menu's Paste); a picture pasted into the field is attached too (words paste as always). The
 /// tray above the field shows them, and takes no room while empty. A message may then be screenshots alone.
+/// With `stop`, the single trailing circular Liquid Glass action slot becomes a Stop button while the agent is working
+/// and the draft is empty (with no attachments and no send in flight), sharing Send's exact frame, vertical alignment,
+/// and Liquid Glass material; as soon as the user types text or attaches media, that same slot becomes the active Send
+/// button with zero layout jump. When `stop` is `nil` or `stop.isWorking` is `false`, the slot stays Send.
 public struct SessionComposer: View {
     /// From the field's bottom up to the middle of its last line: its padding and half a line.
     @ScaledMetric(relativeTo: .body) private var lineMiddle = 20.0
     @State private var returnFocus = ComposerReturnFocus()
+    @State private var stopState = ComposerStopState()
     #if os(macOS)
     @State private var place = ComposerPlace()
     #else
@@ -31,6 +36,9 @@ public struct SessionComposer: View {
     /// under `label`; the tap still sends. Agent Pager's "Send now" for a thread at work, which would otherwise queue.
     public let sendNow: SendNow?
     public let modelPicker: ModelPicker?
+    /// Optional stop control for the trailing action slot while the agent is working (`ComposerStop`).
+    /// Hidden when `nil` or idle; yields back to Send whenever the draft or attachment tray has content.
+    public let stop: ComposerStop?
 
     public struct SendNow {
         public let label: String
@@ -47,6 +55,17 @@ public struct SessionComposer: View {
         focused: FocusState<Bool>.Binding, attachments: ComposerAttachments? = nil, sendNow: SendNow? = nil,
         modelPicker: ModelPicker? = nil
     ) {
+        self.init(
+            draft: draft, isSending: isSending, send: send, placeholder: placeholder,
+            focused: focused, attachments: attachments, sendNow: sendNow, modelPicker: modelPicker, stop: nil
+        )
+    }
+
+    public init(
+        draft: Binding<String>, isSending: Bool, send: @escaping () -> Void, placeholder: String = "Reply",
+        focused: FocusState<Bool>.Binding, attachments: ComposerAttachments? = nil, sendNow: SendNow? = nil,
+        modelPicker: ModelPicker? = nil, stop: ComposerStop?
+    ) {
         _draft = draft
         self.isSending = isSending
         self.send = send
@@ -55,6 +74,7 @@ public struct SessionComposer: View {
         self.attachments = attachments
         self.sendNow = sendNow
         self.modelPicker = modelPicker
+        self.stop = stop
     }
 
     /// A key's send does what the button does: nothing for an empty box, or while the last one is still going.
@@ -114,8 +134,27 @@ public struct SessionComposer: View {
         }
     }
 
+    private var hasDraftContent: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachments?.isEmpty == false
+    }
+
     private var canSend: Bool {
-        !isSending && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachments?.isEmpty == false)
+        !isSending && hasDraftContent
+    }
+
+    private var showsStop: Bool {
+        ComposerStopState.showsStop(stop: stop, isSending: isSending, hasDraftContent: hasDraftContent)
+    }
+
+    private func triggerStop() {
+        guard let stop, let token = stopState.begin(for: stop) else {
+            return
+        }
+        let action = stop.action
+        Task { @MainActor in
+            await action()
+            stopState.finish(generation: token)
+        }
     }
 
     /// The words: on the phone a text view that takes a pasted picture, on the Mac a field (Command-V attaches there).
@@ -158,8 +197,14 @@ public struct SessionComposer: View {
                 handleUnexpectedFocusLoss()
             }
         }
+        .onChange(of: stop?.isWorking == true) { _, isWorking in
+            if !isWorking {
+                stopState.reset()
+            }
+        }
         .onDisappear {
             returnFocus.cancel()
+            stopState.reset()
         }
         #if os(macOS)
         .onKeyPress(.escape, phases: .down) { _ in
@@ -188,14 +233,22 @@ public struct SessionComposer: View {
                     #endif
                 }
                 .accessibilityIdentifier("sessionReplyField")
-            sendButton
-                .modifier(SendStyle())
-                // While sending it keeps its colour and takes no tap; `disabled` would turn it grey.
-                .disabled(!canSend && !isSending)
-                .allowsHitTesting(!isSending)
-                .accessibilityLabel("Send reply")
-                .accessibilityValue(isSending ? "Sending" : "")
-                .accessibilityIdentifier("sessionReplySend")
+            if showsStop, let stop {
+                ComposerStopButton(
+                    label: stop.label,
+                    isStopping: stopState.isStopping(for: stop),
+                    action: triggerStop
+                )
+            } else {
+                sendButton
+                    .modifier(SendStyle())
+                    // While sending it keeps its colour and takes no tap; `disabled` would turn it grey.
+                    .disabled(!canSend && !isSending)
+                    .allowsHitTesting(!isSending)
+                    .accessibilityLabel("Send reply")
+                    .accessibilityValue(isSending ? "Sending" : "")
+                    .accessibilityIdentifier("sessionReplySend")
+            }
         }
     }
 
