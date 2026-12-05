@@ -1,4 +1,6 @@
 @testable import AgentChatKit
+import ImageIO
+import os
 import SwiftUI
 import Testing
 #if os(macOS)
@@ -122,5 +124,57 @@ struct ChatLayoutSettlesTests {
     func aChatSettlesAsItsAgentStartsToWork(messages: Int) async throws {
         let layouts = try await Self.layouts(Chat(count: messages))
         #expect(layouts < 100)
+    }
+
+    @Test func aScreenshotStripSettlesAfterLoading() async throws {
+        let jpeg = try #require(Self.sampleJPEG())
+        #expect(SentPicture(key: "k", index: 0, jpeg: jpeg) != nil)
+        let loaded = OSAllocatedUnfairLock(initialState: 0)
+        let strip = SentScreenshotStrip(key: "k") { _ in
+            loaded.withLock { $0 += 1 }
+            return .success([jpeg, jpeg])
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let frame = CGRect(x: 0, y: 0, width: 700, height: 600)
+        #if os(macOS)
+        let window = NSWindow(contentRect: frame.offsetBy(dx: -3000, dy: -3000), styleMask: [.titled, .resizable],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = Root(rootView: AnyView(strip))
+        window.contentView = root
+        window.orderFront(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(500))
+        let at500 = root.layouts
+        try await Task.sleep(for: .milliseconds(1000))
+        let at1500 = root.layouts
+        let loadCalls = loaded.withLock { $0 }
+        #expect(loadCalls == 1)
+        #expect(at1500 - at500 < 20, "loadCalls=\(loadCalls) at500=\(at500) at1500=\(at1500)")
+        #else
+        let layouts = try await Self.layouts(strip)
+        #expect(loaded.withLock { $0 } == 1)
+        #expect(layouts < 100)
+        #endif
+    }
+
+    private static func sampleJPEG() -> Data? {
+        guard let context = CGContext(
+            data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else {
+            return nil
+        }
+        context.setFillColor(CGColor(gray: 0.5, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        guard let image = context.makeImage() else {
+            return nil
+        }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 }

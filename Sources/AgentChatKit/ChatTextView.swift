@@ -73,7 +73,19 @@ struct ChatTextView: UIViewRepresentable {
         context.coordinator.parent = self
         handle.textView = view
         if view.text != text {
+            if text.isEmpty, view.markedTextRange != nil {
+                view.unmarkText()
+            }
             view.text = text
+            if text.isEmpty {
+                context.coordinator.cancelPendingScrollChange()
+                if view.isScrollEnabled {
+                    view.isScrollEnabled = false
+                }
+                if view.contentOffset != .zero {
+                    view.setContentOffset(.zero, animated: false)
+                }
+            }
         }
         view.pastePicture = pastePicture
         view.send = send
@@ -119,7 +131,10 @@ struct ChatTextView: UIViewRepresentable {
         let line = view.font?.lineHeight ?? UIFont.preferredFont(forTextStyle: .body).lineHeight
         let most = ceil(line * CGFloat(maxLines))
         let fit = ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        view.isScrollEnabled = fit > most
+        let shouldScroll = fit > most
+        if view.isScrollEnabled != shouldScroll {
+            context.coordinator.scheduleScrollEnabled(shouldScroll, on: view)
+        }
         return CGSize(width: width, height: min(max(fit, ceil(line)), most))
     }
 
@@ -130,9 +145,32 @@ struct ChatTextView: UIViewRepresentable {
         /// `focused` at the previous update, so only a change of it moves the keyboard (`ChatFieldFocus`).
         var lastFocused: Bool?
         var focusTask: Task<Void, Never>?
+        private var pendingScrollWork: DispatchWorkItem?
 
         init(parent: ChatTextView) {
             self.parent = parent
+        }
+
+        func cancelPendingScrollChange() {
+            pendingScrollWork?.cancel()
+            pendingScrollWork = nil
+        }
+
+        /// Applies `isScrollEnabled` outside SwiftUI's `sizeThatFits` measurement pass so mutating the text view's
+        /// scroll state never triggers re-entrant UIKit layout invalidation mid-measurement.
+        func scheduleScrollEnabled(_ enabled: Bool, on view: PictureTextView) {
+            pendingScrollWork?.cancel()
+            let work = DispatchWorkItem { [weak view] in
+                guard let view, view.isScrollEnabled != enabled else {
+                    return
+                }
+                view.isScrollEnabled = enabled
+                if !enabled, view.contentOffset != .zero {
+                    view.setContentOffset(.zero, animated: false)
+                }
+            }
+            pendingScrollWork = work
+            DispatchQueue.main.async(execute: work)
         }
 
         func textViewDidChange(_ textView: UITextView) {

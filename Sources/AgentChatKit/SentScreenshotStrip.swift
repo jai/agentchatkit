@@ -33,40 +33,24 @@ public struct SentScreenshotStrip: View {
     }
 
     private var thumbnails: some View {
-        HStack(spacing: theme.spacing.xs) {
-            ForEach(pictures) { picture in
-                Button {
-                    let target = viewing ?? localViewing
-                    target.identifiers = identifiers
-                    // All of the message's, so the viewer pages through them from the one tapped.
-                    target.pictures = pictures
-                    target.picture = picture
-                } label: {
-                    thumbnail(picture)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(picture.video.map { "\($0.spokenLabel), \(picture.index + 1) of \(total)" }
-                    ?? "Screenshot \(picture.index + 1) of \(total)")
-                .chatIdentifier(identifiers.thumbnail(key, picture.index))
+        let items = pictures.map {
+            SentScreenshotThumbnailItem(picture: $0, accessibilityIdentifier: identifiers.thumbnail(key, $0.index))
+        }
+        let total = total
+        let open: @MainActor @Sendable (SentPicture) -> Void = { [viewing, localViewing, identifiers, pictures] picture in
+            let target = viewing ?? localViewing
+            target.identifiers = identifiers
+            // All of the message's, so the viewer pages through them from the one tapped.
+            target.pictures = pictures
+            target.picture = picture
+        }
+        return HStack(spacing: theme.spacing.xs) {
+            // @Sendable, so not the main actor's: `ViewThatFits` measures both layouts, and SwiftUI can evaluate
+            // `ForEach` on its async render thread where a main-actor closure fails Swift's isolation check.
+            ForEach(items) { @Sendable item in
+                SentScreenshotThumbnailButton(item: item, total: total, open: open)
             }
         }
-    }
-
-    /// The picture fills a fixed square drawn behind it. Filled directly, a phone's screenshot is 64 × 140 before
-    /// its clip, and that whole height became the button's accessibility frame.
-    private func thumbnail(_ picture: SentPicture) -> some View {
-        let shape = RoundedRectangle(cornerRadius: ChatRadius.md)
-        return Color.clear
-            .frame(width: ChatStyle.attachmentSize, height: ChatStyle.attachmentSize)
-            .background {
-                picture.image.resizable().scaledToFill().accessibilityHidden(true)
-            }
-            .overlay(alignment: .bottomLeading) {
-                if let video = picture.video { ChatVideoBadge(duration: video.duration) }
-            }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(theme.line))
-            .contentShape(shape)
     }
 
     public var body: some View {
@@ -157,5 +141,58 @@ struct SentScreenshotPresentation: ViewModifier {
     private func viewer(_ picture: SentPicture) -> some View {
         SentScreenshotViewer(pictures: viewing.pictures, starting: picture,
                              identifiers: identifiers ?? viewing.identifiers) { viewing.picture = nil }
+    }
+}
+
+private struct SentScreenshotThumbnailItem: Identifiable, Sendable {
+    var id: SentPicture.ID { picture.id }
+    let picture: SentPicture
+    let accessibilityIdentifier: String?
+}
+
+/// One thumbnail button inside `SentScreenshotStrip`'s `ViewThatFits`: its `init` is `nonisolated` so SwiftUI can
+/// construct it safely if `ViewThatFits` evaluates its `ForEach` off the main actor.
+private struct SentScreenshotThumbnailButton: View {
+    @Environment(\.chatTheme) private var theme
+    let item: SentScreenshotThumbnailItem
+    let total: Int
+    let open: @MainActor @Sendable (SentPicture) -> Void
+
+    nonisolated init(
+        item: SentScreenshotThumbnailItem, total: Int, open: @escaping @MainActor @Sendable (SentPicture) -> Void
+    ) {
+        self.item = item
+        self.total = total
+        self.open = open
+    }
+
+    var body: some View {
+        let picture = item.picture
+        Button {
+            open(picture)
+        } label: {
+            thumbnail(picture)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(picture.video.map { "\($0.spokenLabel), \(picture.index + 1) of \(total)" }
+            ?? "Screenshot \(picture.index + 1) of \(total)")
+        .chatIdentifier(item.accessibilityIdentifier)
+    }
+
+    /// The picture fills a fixed square drawn behind it. Filled directly, a phone's screenshot is 64 × 140 before
+    /// its clip, and that whole height became the button's accessibility frame.
+    private func thumbnail(_ picture: SentPicture) -> some View {
+        let shape = RoundedRectangle(cornerRadius: ChatRadius.md)
+        return Color.clear
+            .frame(width: ChatStyle.attachmentSize, height: ChatStyle.attachmentSize)
+            .background {
+                picture.image.resizable().scaledToFill().accessibilityHidden(true)
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let video = picture.video { ChatVideoBadge(duration: video.duration) }
+            }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(theme.line))
+            .contentShape(shape)
     }
 }

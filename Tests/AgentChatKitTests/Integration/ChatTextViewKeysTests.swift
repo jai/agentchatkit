@@ -134,5 +134,29 @@ struct ChatTextViewKeysTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(await waitUntil { textView.isFirstResponder })
     }
+
+    @Test func multilineDraftExceedingMaxLinesClearsScrollStateCleanlyOnSend() async throws {
+        var sent: [String] = []
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIHostingController(rootView: ComposerHost { sent.append($0) })
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        _ = await waitUntil { findPictureTextView(in: root.view) != nil }
+        let textView = try #require(findPictureTextView(in: root.view))
+        #expect(textView.becomeFirstResponder())
+        #expect(await waitUntil { textView.isFirstResponder })
+
+        let longDraft = (1...8).map { "Line \($0) of a long follow-up message." }.joined(separator: "\n")
+        textView.insertText(longDraft)
+        #expect(await waitUntil { textView.isScrollEnabled })
+
+        let returnCommand = try #require(returns(textView).first { $0.modifierFlags.isEmpty })
+        textView.returnPressed(returnCommand)
+        #expect(await waitUntil { sent == [longDraft] && textView.text.isEmpty && !textView.isScrollEnabled })
+        #expect(textView.contentOffset == .zero)
+    }
 }
 #endif

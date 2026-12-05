@@ -63,7 +63,11 @@ private struct DrawnMenu<Shown: Equatable, Look: Equatable, Choice, Rows: View, 
             } label: {
                 DrawnFace(content: content)
             } primaryAction: {
-                content.perform?(primary)
+                // Defer by one main-actor turn so UIKit's button/menu action handler finishes unwinding before
+                // SwiftUI replaces or tears down this menu (for example when Send clears the draft and swaps to Stop).
+                Task { @MainActor in
+                    content.perform?(primary)
+                }
             }
         } else {
             Menu {
