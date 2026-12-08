@@ -366,8 +366,8 @@ struct ComposerImageViewer: View {
     }
 }
 
-/// The paperclip beside the field: a screenshot from Photos or from Files, and while the clipboard holds a picture,
-/// that one.
+/// The paperclip beside the field: a photo or video from Photos & Videos or from Files, and while the clipboard holds a
+/// picture, that one.
 struct ComposerAttachButton: View {
     @Environment(\.chatTheme) private var theme
     let attachments: ComposerAttachments
@@ -477,7 +477,9 @@ private struct AttachStyle: ViewModifier {
 }
 
 /// The paperclip's menu.
-private struct AttachRows: View {
+struct AttachRows: View {
+    static let photosTitle = "Photos & Videos"
+
     struct Shown: Equatable {
         let pastes: Bool
         let photo: String
@@ -499,7 +501,7 @@ private struct AttachRows: View {
             PasteButton(payloadType: ComposerPicture.self) { choose(.paste($0)) }
                 .accessibilityIdentifier("composerAttachPaste")
         }
-        Button("Photos", systemImage: shown.photo) { choose(.photos) }
+        Button(Self.photosTitle, systemImage: shown.photo) { choose(.photos) }
             .accessibilityIdentifier("composerAttachPhotos")
         Button("Files", systemImage: shown.file) { choose(.files) }
             .accessibilityIdentifier("composerAttachFiles")

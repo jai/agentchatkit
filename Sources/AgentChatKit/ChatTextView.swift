@@ -138,6 +138,12 @@ struct ChatTextView: UIViewRepresentable {
         return CGSize(width: width, height: min(max(fit, ceil(line)), most))
     }
 
+    static func dismantleUIView(_ uiView: PictureTextView, coordinator: Coordinator) {
+        coordinator.focusTask?.cancel()
+        coordinator.focusTask = nil
+        coordinator.cancelPendingScrollChange()
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
     final class Coordinator: NSObject, UITextViewDelegate {

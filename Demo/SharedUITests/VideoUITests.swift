@@ -67,4 +67,13 @@ final class VideoUITests: FixtureUITestCase {
         activate(app.buttons["composerAttachmentViewerClose"])
         wait(element("composerAttachmentViewer"), "exists == false")
     }
+
+    /// The attachment menu advertises both photos and videos ("Photos & Videos").
+    func testAttachMenuLabelsPhotosAndVideos() {
+        launch("video")
+        activate(element("composerAttach"))
+        let photos = element("composerAttachPhotos")
+        XCTAssertTrue(photos.waitForExistence(timeout: 5), "the attachment menu did not show its Photos & Videos item")
+        wait(photos, "label == 'Photos & Videos'")
+    }
 }
