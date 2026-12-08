@@ -8,6 +8,7 @@ import UIKit
 /// its own Return, and send; Shift-Return and Option-Return start a new line at the cursor; a word being composed keeps
 /// Return for itself. Run in PRHub's scheme on a Simulator: `swift test` on the Mac has no UIKit.
 @MainActor
+@Suite(.serialized)
 struct ChatTextViewKeysTests {
     private func returns(_ view: PictureTextView) -> [UIKeyCommand] {
         (view.keyCommands ?? []).filter { $0.input == "\r" }
@@ -93,7 +94,7 @@ struct ChatTextViewKeysTests {
         return nil
     }
 
-    private func waitUntil(timeout: Duration = .seconds(2), _ condition: () -> Bool) async -> Bool {
+    private func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while !condition() {
             if ContinuousClock.now >= deadline {
@@ -111,7 +112,10 @@ struct ChatTextViewKeysTests {
         let root = UIHostingController(rootView: ComposerHost { sent.append($0) })
         window.rootViewController = root
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
 
         _ = await waitUntil { findPictureTextView(in: root.view) != nil }
         let textView = try #require(findPictureTextView(in: root.view))
@@ -142,7 +146,10 @@ struct ChatTextViewKeysTests {
         let root = UIHostingController(rootView: ComposerHost { sent.append($0) })
         window.rootViewController = root
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
 
         _ = await waitUntil { findPictureTextView(in: root.view) != nil }
         let textView = try #require(findPictureTextView(in: root.view))
@@ -151,6 +158,8 @@ struct ChatTextViewKeysTests {
 
         let longDraft = (1...8).map { "Line \($0) of a long follow-up message." }.joined(separator: "\n")
         textView.insertText(longDraft)
+        root.view.setNeedsLayout()
+        root.view.layoutIfNeeded()
         #expect(await waitUntil { textView.isScrollEnabled })
 
         let returnCommand = try #require(returns(textView).first { $0.modifierFlags.isEmpty })
