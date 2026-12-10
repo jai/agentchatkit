@@ -141,6 +141,7 @@ enum LocalHost {
         // Started on a thread of its own with a full stack, whichever thread first asks: a test's cooperative thread
         // has a small one, and a filtered run on GitHub's macOS 26 runner died with SIGBUS here.
         nonisolated(unsafe) var started: URL?
+        // apple-lint: allow no-blocking-wait: a test's first use of the host waits once for its own thread
         let done = DispatchSemaphore(value: 0)
         let thread = Thread {
             started = start()
@@ -148,7 +149,7 @@ enum LocalHost {
         }
         thread.stackSize = 8 << 20
         thread.start()
-        done.wait()
+        done.wait() // apple-lint: allow no-blocking-wait: as above
         return started!
     }()
 

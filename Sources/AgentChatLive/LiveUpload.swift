@@ -58,7 +58,9 @@ extension LiveChatModel {
 
     private func upload(_ video: LiveVideo, index: Int,
                         progress: (@MainActor (LiveUploadStep) -> Void)?) async throws -> JSONValue {
-        guard let bytes = try? Data(contentsOf: video.file), !bytes.isEmpty else {
+        // Off the main actor: a video can be hundreds of megabytes.
+        let read = Task.detached(priority: .userInitiated) { try? Data(contentsOf: video.file) }
+        guard let bytes = await read.value, !bytes.isEmpty else {
             throw LiveUploadError.unreadable
         }
         progress?(.asking(video: index))

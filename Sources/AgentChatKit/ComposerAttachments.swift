@@ -102,7 +102,7 @@ public final class ComposerAttachments {
               }).value,
               !isFull
         else {
-            try? FileManager.default.removeItem(at: kept)
+            await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: kept) }.value
             problem = isFull ? "At most \(Self.limit) screenshots on one message." : "That video couldn't be read."
             return
         }
@@ -412,7 +412,9 @@ struct ComposerAttachButton: View {
                     if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
                         if let movie = try? await item.loadTransferable(type: ComposerMovie.self) {
                             await attachments.add(video: movie.url)
-                            try? FileManager.default.removeItem(at: movie.url)
+                            await Task.detached(priority: .utility) {
+                                try? FileManager.default.removeItem(at: movie.url)
+                            }.value
                         } else {
                             attachments.failed("That video couldn't be loaded.")
                         }
@@ -440,7 +442,7 @@ struct ComposerAttachButton: View {
                         }
                         continue
                     }
-                    let data = try? Data(contentsOf: url)
+                    let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
                     if scoped {
                         url.stopAccessingSecurityScopedResource()
                     }

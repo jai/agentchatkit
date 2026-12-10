@@ -1,6 +1,6 @@
-# Rules from the libraries this repo builds on, pinned to a release. DurableNetworking's rules
-# keep every network call inside DurableNetworking.
-parent_config: https://raw.githubusercontent.com/jai/durable-networking/v0.2.0/swiftlint/hosts.yml
+# The shared Apple rules, pinned to a release, with DurableNetworking's: those keep every network call inside
+# DurableNetworking.
+parent_config: https://raw.githubusercontent.com/jai/apple-lint/v1.0.0/swiftlint/common-networking.yml
 
 included:
   - Sources

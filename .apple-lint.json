@@ -1,0 +1,7 @@
+{
+  "version": "v1.0.0",
+  "sha256": "b3f98260117f04ba802ee1f1589561c56a1ab991652b4f2b750fb594faf1584e",
+  "roots": ["Sources", "Demo/Sources"],
+  "keyboardDismissHelper": ".dismissesKeyboard",
+  "keyboardDismissHelperFiles": ["Sources/AgentChatKit/ChatModifiers.swift", "Sources/AgentChatKit/ChatTextView.swift"]
+}
