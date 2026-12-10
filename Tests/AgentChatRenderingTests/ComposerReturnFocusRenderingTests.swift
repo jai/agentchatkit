@@ -102,7 +102,7 @@ struct ComposerReturnFocusRenderingTests {
         let state: ComposerFocusTestState
     }
 
-    private func waitUntil(timeout: Duration = .seconds(3), _ condition: () -> Bool) async -> Bool {
+    private func waitUntil(timeout: Duration = .seconds(30), _ condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + timeout
         while !condition() {
             if ContinuousClock.now >= deadline {

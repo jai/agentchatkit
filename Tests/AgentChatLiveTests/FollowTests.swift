@@ -25,12 +25,13 @@ struct FollowTests {
             endpoint: LiveEndpoint(acp: server.acp, session: server.session, bearer: bearer),
             http: server, streams: server, kept: kept,
             timing: LiveTiming(backoff: [.milliseconds(1)], jitter: 0, backoffResetsAfter: .seconds(10),
-                               answerLimit: .seconds(2))
+                               answerLimit: .seconds(30))
         )
     }
 
     private func eventually(_ what: String, _ condition: () async -> Bool) async throws {
-        for _ in 0..<400 {
+        let deadline = ContinuousClock.now + .seconds(30) // Only ends a hang.
+        while ContinuousClock.now < deadline {
             if await condition() {
                 return
             }

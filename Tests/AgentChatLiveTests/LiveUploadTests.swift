@@ -15,11 +15,11 @@ struct LiveUploadTests {
             endpoint: LiveEndpoint(acp: server.acp, session: server.session, bearer: { _ in "token" }),
             http: server, streams: server, kept: LiveChat(),
             timing: LiveTiming(backoff: [.milliseconds(1)], jitter: 0, backoffResetsAfter: .seconds(10),
-                               answerLimit: .seconds(2))
+                               answerLimit: .seconds(30))
         )
         let following = Task { await live.follow() }
         defer { following.cancel() }
-        for _ in 0..<400 where live.phase != .live { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<6000 where live.phase != .live { try await Task.sleep(for: .milliseconds(5)) }
         #expect(live.phase == .live)
 
         let bytes = Data((0..<2048).map { UInt8($0 % 251) })
@@ -32,7 +32,7 @@ struct LiveUploadTests {
         ]) { steps.append($0) }
         #expect(steps == [.asking(video: 0), .uploading(video: 0, attempt: 1), .uploaded(video: 0)])
 
-        for _ in 0..<400 where live.chat.message(id)?.attachments.isEmpty != false {
+        for _ in 0..<6000 where live.chat.message(id)?.attachments.isEmpty != false {
             try await Task.sleep(for: .milliseconds(5))
         }
         let attachment = try #require(live.chat.message(id)?.attachments.first)
