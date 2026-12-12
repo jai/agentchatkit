@@ -1,0 +1,42 @@
+{
+  "_doc": "Which files run in which test layer, per component (scripts/test_pyramid.py). Globs follow the runner that executes them.",
+  "suites": [
+    {
+      "component": "sdk",
+      "layer": "unit",
+      "runner": "make test-unit-sdk (swift test AgentChatKitTests, AgentChatLiveUnitTests; server unit)",
+      "include": ["Tests/AgentChatKitTests/Unit/**", "Tests/AgentChatLiveUnitTests/**", "server/test/unit/**/*.test.ts"]
+    },
+    {
+      "component": "sdk",
+      "layer": "integration",
+      "runner": "make test-integration-sdk (swift test AgentChatKitIntegrationTests, AgentChatLiveIntegrationTests; server integration)",
+      "include": [
+        "Tests/AgentChatKitTests/Integration/**",
+        "Tests/AgentChatLiveTests/**",
+        "server/test/integration/**/*.test.ts"
+      ]
+    },
+    {
+      "component": "sdk",
+      "layer": "ui",
+      "runner": "make test-ui-sdk (AgentChatRenderingTests on the Mac, Demo UI plans)",
+      "include": ["Tests/AgentChatRenderingTests/**", "Demo/UITests/**", "Demo/MacUITests/**", "Demo/SharedUITests/**"]
+    }
+  ],
+  "other": [
+    {
+      "component": "repo",
+      "layer": "lint-tooling",
+      "include": ["scripts/test_*.py"]
+    }
+  ],
+  "exclude": ["**/node_modules/**"],
+  "selection_maps": [],
+  "baseline": {
+    "sdk": {
+      "ui>unit": 25,
+      "ui>integration": 51
+    }
+  }
+}
