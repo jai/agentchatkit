@@ -27,7 +27,7 @@ lint-workflows:
 # repo has a push selection, a change to it). $(1) is the component.
 test-pyramid = python3 -I scripts/test_pyramid.py check --component $(1) && \
 	python3 -I scripts/test_pyramid.py escapes --component $(1)
-SCRIPT_TESTS = python3 -I -m unittest discover -s scripts -p 'test_test_pyramid.py'
+SCRIPT_TESTS = python3 -I -m unittest discover -s scripts -p 'test_*.py'
 
 lint-sdk:
 	$(SWIFTFORMAT) Sources Tests Demo Package.swift --lint

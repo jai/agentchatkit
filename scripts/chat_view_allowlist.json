@@ -1,0 +1,27 @@
+{
+  "agent-pager": [
+    "ios/AgentPager/Views/FeedbackScreen.swift:FeedbackThreadConversation",
+    "ios/AgentPager/Views/Finder/FoodChatScreen.swift:FoodChatScreen",
+    "ios/AgentPager/Views/Questions/DuoFoldedQuestionsDeckControls.swift:DuoFoldedReplyComposer",
+    "ios/AgentPager/Views/Questions/DuoFoldedQuestionsDeckView.swift:DuoFoldedQuestionsDeckView",
+    "ios/AgentPager/Views/Questions/QuestionAnswerControls.swift:QuestionAnswerControls",
+    "ios/AgentPager/Views/Questions/ThreadQuestionCard.swift:ThreadQuestionCard",
+    "ios/AgentPager/Views/Threads/ThreadConversationView+ReplyExtras.swift:ConversationUpdatingNote",
+    "ios/AgentPager/Views/Threads/ThreadConversationView.swift:ThreadConversationView",
+    "ios/AgentPager/Views/Workspace/WorkspaceRows.swift:ChatRow"
+  ],
+  "feedbackkit": [
+    "Sources/FeedbackKit/FeedbackThreadRow.swift:FeedbackThreadRow",
+    "runner/MenuBar/Sources/FeedbackKitRunnerMenu/App.swift:ChatRow"
+  ],
+  "prhub": [
+    "PRKit/Sources/PRKit/PRAskActivity.swift:PRAskStatusBar",
+    "PRKit/Sources/PRKit/PRAskActivity.swift:PRAskStatusMark",
+    "PRKit/Sources/PRKit/PRAskConversation.swift:PRAskConversation",
+    "PRKit/Sources/PRKit/PRAskConversation.swift:PRAskMessageRow",
+    "PRKit/Sources/PRKit/PRAskSheet.swift:PRAskChatBody",
+    "PRKit/Sources/PRKit/PRParts.swift:InlineComposer",
+    "PRKit/Sources/PRKit/PRReviewActions.swift:PRReviewComposer"
+  ],
+  "trips-frontend": []
+}
