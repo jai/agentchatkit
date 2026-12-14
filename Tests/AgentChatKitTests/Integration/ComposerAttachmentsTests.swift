@@ -167,6 +167,42 @@ struct ComposerAttachmentsTests {
         #expect(ComposerImageEncoder.encode(Data("not a picture".utf8)) == nil)
     }
 
+    @Test @MainActor func anEmptyTrayReservesOverlappingImportsUntilTheLastFinishes() async {
+        let tray = ComposerAttachments()
+        #expect(tray.isEmpty && !tray.isImporting)
+        let gate = AsyncStream<Void>.makeStream()
+        let delayed = tray.importAttachments {
+            for await _ in gate.stream { break }
+        }
+        #expect(tray.isImporting && tray.isEmpty)
+        let failed = tray.importAttachments { await tray.add(Data()) }
+        await failed.value
+        #expect(tray.isImporting && tray.isEmpty && tray.problem != nil)
+        gate.continuation.finish()
+        await delayed.value
+        #expect(!tray.isImporting && tray.isEmpty)
+    }
+
+    @Test @MainActor func aProviderReservesTheTrayBeforeItLoadsAndReleasesOnFailure() async {
+        let tray = ComposerAttachments()
+        var emptied = 0
+        tray.onEmpty = { emptied += 1 }
+        let gate = AsyncStream<Void>.makeStream()
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.image.identifier, visibility: .all) { done in
+            Task { @MainActor in
+                for await _ in gate.stream { break }
+                done(nil, CocoaError(.userCancelled))
+            }
+            return nil
+        }
+        let pending = tray.pastePicture(from: provider)
+        #expect(tray.isImporting && tray.isEmpty && emptied == 0)
+        gate.continuation.finish()
+        await pending.value
+        #expect(!tray.isImporting && tray.isEmpty && emptied == 1)
+    }
+
     @Test @MainActor func theTrayHoldsFourAndEmptiesWhenTaken() async throws {
         let png = try stripedPNG(width: 40, height: 40)
         let attachments = ComposerAttachments()

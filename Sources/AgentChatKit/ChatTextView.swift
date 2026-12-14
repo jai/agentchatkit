@@ -47,7 +47,7 @@ struct ChatTextView: UIViewRepresentable {
     let placeholder: String
     let focused: FocusState<Bool>.Binding
     let maxLines: Int
-    let pastePicture: (@MainActor @Sendable (Data) -> Void)?
+    let pastePicture: (@MainActor @Sendable (NSItemProvider) -> Void)?
     /// Return and Command-Return on a hardware keyboard (`ReturnKey`).
     let send: () -> Void
     let isPreservingFocus: Bool
@@ -201,7 +201,7 @@ struct ChatTextView: UIViewRepresentable {
 /// A text view whose Paste takes a picture when the clipboard holds pictures and no words, and whose Return on a
 /// hardware keyboard sends (`ReturnKey`).
 final class PictureTextView: UITextView {
-    var pastePicture: (@MainActor @Sendable (Data) -> Void)?
+    var pastePicture: (@MainActor @Sendable (NSItemProvider) -> Void)?
     var send: (() -> Void)?
 
     /// Return and Command-Return from a hardware keyboard send (`ReturnKey`), ahead of the text view's own Return.
@@ -265,12 +265,7 @@ final class PictureTextView: UITextView {
         // A copied photo is a promise until it is loaded, so its bytes come from its item provider.
         for provider in UIPasteboard.general.itemProviders
             where provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            _ = provider.loadDataRepresentation(for: .image) { @Sendable data, _ in
-                guard let data else {
-                    return
-                }
-                Task { @MainActor in pastePicture(data) }
-            }
+            pastePicture(provider)
         }
     }
 }

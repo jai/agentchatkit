@@ -42,10 +42,35 @@ public final class ComposerAttachments {
     public init() {}
 
     public var isEmpty: Bool { images.isEmpty }
+
+    /// An empty tray may still own a picker load or an encoder. A host moving a draft must keep
+    /// that tray alive until the last import finishes, including overlapping pastes.
+    public var isImporting: Bool { imports > 0 }
+    /// A failed import or removing the last attachment can end an image-only draft.
+    @ObservationIgnored public var onEmpty: (@MainActor () -> Void)?
+    private var imports = 0
+
+    private func finishImport() {
+        imports -= 1
+        if !isImporting && isEmpty { onEmpty?() }
+    }
+
+    /// Reserve the tray before starting asynchronous work, including loading a selection from a provider.
+    @discardableResult
+    public func importAttachments(_ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        imports += 1
+        return Task {
+            defer { finishImport() }
+            await operation()
+        }
+    }
+
     var isFull: Bool { images.count >= Self.limit }
 
     /// Adds an image from the photo library, a file or the clipboard, made into a JPEG for sending.
     public func add(_ data: Data) async {
+        imports += 1
+        defer { finishImport() }
         guard !isFull else {
             problem = "At most \(Self.limit) screenshots on one message."
             return
@@ -65,6 +90,8 @@ public final class ComposerAttachments {
     /// Adds a video as stills from across it, as many as the tray has room for, at most `ComposerVideo.stills`: an
     /// agent reads pictures, not a film.
     public func add(video url: URL) async {
+        imports += 1
+        defer { finishImport() }
         guard !isFull else {
             problem = "At most \(Self.limit) screenshots on one message."
             return
@@ -114,6 +141,7 @@ public final class ComposerAttachments {
     public func remove(_ id: ComposerImage.ID) {
         Self.discard(images.filter { $0.id == id })
         images.removeAll { $0.id == id }
+        if !isImporting && isEmpty { onEmpty?() }
         problem = nil
     }
 
@@ -407,7 +435,7 @@ struct ComposerAttachButton: View {
                 return
             }
             photos = []
-            Task {
+            attachments.importAttachments {
                 for item in chosen {
                     if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
                         if let movie = try? await item.loadTransferable(type: ComposerMovie.self) {
@@ -432,7 +460,7 @@ struct ComposerAttachButton: View {
             guard case .success(let urls) = result else {
                 return
             }
-            Task {
+            attachments.importAttachments {
                 for url in urls {
                     let scoped = url.startAccessingSecurityScopedResource()
                     if UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true {
@@ -459,7 +487,7 @@ struct ComposerAttachButton: View {
 
 extension ComposerAttachButton {
     private func paste(_ pictures: [ComposerPicture]) {
-        Task {
+        attachments.importAttachments {
             for picture in pictures {
                 await attachments.add(picture.data)
             }
@@ -574,8 +602,6 @@ enum ClipboardPicture {
 
 #if os(macOS)
 
-/// Command-V in the field: the field takes only words, so a screenshot on the clipboard is caught before it and
-/// attached. Words on the clipboard paste as always.
 /// Command-V with a picture on the clipboard attaches it while the text cursor is in this composer; with words, the
 /// field pastes them. It listens while the composer shows and asks where the window's text cursor is, rather than
 /// trusting the host's focus flag, which did not follow the Mac's field: ⌘V pasted words only (jai/agentchatkit#10).
@@ -586,7 +612,10 @@ struct CommandVPictures: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear { start() }
+            .onChange(of: ObjectIdentifier(attachments), initial: true) {
+                stop()
+                start()
+            }
             .onDisappear { stop() }
     }
 
@@ -603,7 +632,7 @@ struct CommandVPictures: ViewModifier {
             else {
                 return event
             }
-            Task { await attachments.add(data) }
+            attachments.importAttachments { await attachments.add(data) }
             return nil
         }
     }

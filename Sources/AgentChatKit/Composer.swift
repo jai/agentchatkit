@@ -161,7 +161,7 @@ public struct SessionComposer: View {
     @ViewBuilder private var input: some View {
         #if os(iOS)
         ChatTextView(text: $draft, placeholder: placeholder, focused: focused, maxLines: 5,
-                     pastePicture: attachments.map { box in { data in Task { await box.add(data) } } },
+                     pastePicture: attachments.map { box in { provider in box.pastePicture(from: provider) } },
                      send: sendFromReturn, isPreservingFocus: returnFocus.isPreserving, handle: textViewHandle,
                      onEndEditing: handleUnexpectedFocusLoss)
             .overlay(alignment: .topLeading) {
