@@ -282,6 +282,22 @@ These are additive APIs. App originals need not change until their host adopts a
 ChatLinks, Finder, food, transport models and screenshot persistence stay outside the kit. A later adopter maps
 its statuses and callbacks, keeps navigation in the host, and supplies only capabilities it actually supports.
 
+### Check an app for app-owned chat views
+
+Check out AgentChatKit at a released tag and invoke the script from the app checkout:
+
+```sh
+python3 path/to/agentchatkit/scripts/check_chat_views.py --repo . --app prhub
+```
+
+The check scans tracked SwiftUI and JSX/TSX files for chat-related component declarations. Use the app's key
+from [the allow-list](scripts/chat_view_allowlist.json). Each entry exempts one existing declaration at its exact
+repo-relative path. Delete the entry when the app adopts the shared control.
+
+This is a naming-based check. It can miss differently named views and changes inside legacy declarations, and
+a match may need human review. Swift declarations using the matching shared control are accepted. Exit status
+`1` means candidates were found, and `2` means the check could not run.
+
 ## Demo
 
 `Demo/` is an iPhone and Mac app that shows the chat at work with a scripted agent: replies that stream in
