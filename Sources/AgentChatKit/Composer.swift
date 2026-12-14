@@ -258,16 +258,18 @@ public struct SessionComposer: View {
         #if os(iOS)
         if let sendNow {
             SteadyMenu(
-                sendNow.label, look: isSending, primary: SendChoice.send,
+                sendNow.label, look: isSending, primary: SendChoice.primary,
                 perform: { choice in
-                    switch choice {
-                    case .send: sendIfReady()
-                    case .now: sendNowIfReady()
+                    if choice == .now {
+                        sendNowIfReady()
                     }
                 },
                 rows: { label, choose in SendNowButton(label: label) { choose(.now) } },
                 face: { SendFace(isSending: $0) }
             )
+            .gesture(ComposerSendTapGesture(send: sendIfReady))
+            .accessibilityAction { sendIfReady() }
+            .accessibilityAction(named: Text(sendNow.label)) { sendNowIfReady() }
             .transition(.identity)
         } else {
             Button(action: sendIfReady) { SendFace(isSending: isSending) }
@@ -303,7 +305,8 @@ private struct SendStyle: ViewModifier {
 
 #if os(iOS)
 private enum SendChoice {
-    case send
+    // A primary callback keeps the menu on long press, but only the timed tap gesture can send.
+    case primary
     case now
 }
 #endif

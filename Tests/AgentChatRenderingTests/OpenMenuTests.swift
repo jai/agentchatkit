@@ -101,7 +101,7 @@ struct OpenMenuTests {
         #expect(made > 0)
     }
 
-    @Test func aTapSendsWithTheLatestDraw() async throws {
+    @Test func aNativeMenuPrimaryCallbackAloneCannotSend() async throws {
         var sent: [String] = []
         let screen = Screen()
         let window = try window(Redrawn(screen: screen) { draw in
@@ -109,10 +109,9 @@ struct OpenMenuTests {
         })
         defer { window.isHidden = true }
         try await settle()
-        try await redraw(screen)
         try menuButton(window).performPrimaryAction()
         try await settle()
-        #expect(sent == ["draw 1"])
+        #expect(sent.isEmpty)
     }
 
     // MARK: - A screen drawn again

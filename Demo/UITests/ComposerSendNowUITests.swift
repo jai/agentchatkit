@@ -3,6 +3,8 @@ import XCTest
 /// Press and hold the send button: "Send now" comes up with the keyboard still there, and it and the plain tap each
 /// send (Agent Pager, Jai 2026-11-24: the keyboard went away as the menu came up).
 final class ComposerSendNowUITests: FixtureUITestCase {
+    // Well beyond UIKit's standard 500 ms long press, including on a busy simulator.
+    private let holdDuration = 2.0
     private var field: XCUIElement { app.textViews["sessionReplyField"] }
     private var send: XCUIElement { app.buttons["sessionReplySend"] }
 
@@ -17,7 +19,7 @@ final class ComposerSendNowUITests: FixtureUITestCase {
         launch("composer-send-now")
         type("Stop and look")
         let place = field.frame
-        send.press(forDuration: 1.2)
+        send.press(forDuration: holdDuration)
         let sendNow = app.buttons["Send now"]
         XCTAssertTrue(sendNow.waitForExistence(timeout: 5), "the menu")
         try keep("send-now-menu")
@@ -31,16 +33,25 @@ final class ComposerSendNowUITests: FixtureUITestCase {
         notice("Sent: Next")
     }
 
-    func testClosingTheMenuKeepsTheKeyboardUpAndSendsNothing() {
+    func testClosingTheMenuKeepsTheKeyboardUpAndSendsNothing() throws {
         launch("composer-send-now")
         type("Stop and look")
-        send.press(forDuration: 1.2)
+        let place = field.frame
+        send.press(forDuration: holdDuration)
         XCTAssertTrue(app.buttons["Send now"].waitForExistence(timeout: 5), "the menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["Send now"])
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
         notice("Nothing sent")
-        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard stays after the menu closes")
+        // Just after the menu closes, one lookup can read a stale accessibility tree that lacks the keyboard while it
+        // is on screen. Wait a bounded time for it: nothing here brings a dismissed keyboard back, so this still fails
+        // if closing the menu takes the keyboard away.
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard stays after the menu closes")
+        XCTAssertEqual(field.frame.minY, place.minY, accuracy: 60, "the field stays over the keyboard")
+        // Typing needs the original field to have kept its focus, and the draft is still there, unsent.
+        field.typeText(" again")
+        XCTAssertEqual(field.value as? String, "Stop and look again")
+        try keep("send-now-menu-dismissed")
     }
 
     func testAnEmptyBoxSendsNothing() {
@@ -59,7 +70,7 @@ final class ComposerSendNowUITests: FixtureUITestCase {
         try keep("send-sending")
         let middle = send.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.tap()
-        middle.press(forDuration: 1.2)
+        middle.press(forDuration: holdDuration)
         XCTAssertFalse(app.buttons["Send now"].waitForExistence(timeout: 2), "no menu")
         notice("Nothing sent")
     }
