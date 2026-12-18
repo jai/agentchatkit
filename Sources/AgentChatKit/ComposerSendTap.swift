@@ -2,9 +2,9 @@ import Foundation
 
 enum ComposerSendTap {
     static func accepts(duration: TimeInterval) -> Bool {
-        // UIKit's default long press starts at 500 ms. Leave at least 150 ms between a tap and a hold,
-        // regardless of whether the menu recognizes the hold.
-        duration > 0 && duration < 0.35
+        // The menu opens at UIKit's default long press, 500 ms. Any shorter press sends: between the two, a slow press
+        // did nothing and left the words in the box (Agent Pager, 2026-12-19).
+        duration > 0 && duration < 0.5
     }
 }
 
