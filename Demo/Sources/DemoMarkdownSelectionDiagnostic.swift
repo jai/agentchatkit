@@ -5,7 +5,9 @@ import SwiftUI
 /// Each placement adds one real ancestor, with the same Markdown, dynamic type, width and screen position.
 struct DemoMarkdownSelectionDiagnostic: View {
     enum Placement: Equatable {
-        case bareLeading, bareOffset, card, scroll, scrollOffset, lazy, lazyOffset
+        case bareLeading, bareOffset
+        case paddingOnly, paddingBackground, paddingBackgroundClip, paddingBackgroundStroke, paddingClip
+        case card, scroll, scrollOffset, lazy, lazyOffset
 
         var hasCard: Bool {
             self != .bareLeading && self != .bareOffset
@@ -67,14 +69,31 @@ struct DemoMarkdownSelectionDiagnostic: View {
     }
 
     @ViewBuilder private var descriptionCard: some View {
-        if placement.hasCard {
+        switch placement {
+        case .bareLeading, .bareOffset:
+            description
+        case .paddingOnly:
+            description.padding(cardInset)
+        case .paddingBackground:
+            description.padding(cardInset)
+                .background(theme.groundCard)
+        case .paddingBackgroundClip:
+            description.padding(cardInset)
+                .background(theme.groundCard)
+                .clipShape(.rect(cornerRadius: 14, style: .continuous))
+        case .paddingBackgroundStroke:
+            description.padding(cardInset)
+                .background(theme.groundCard)
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.line, lineWidth: 0.5))
+        case .paddingClip:
+            description.padding(cardInset)
+                .clipShape(.rect(cornerRadius: 14, style: .continuous))
+        case .card, .scroll, .scrollOffset, .lazy, .lazyOffset:
             description
                 .padding(cardInset)
                 .background(theme.groundCard)
                 .clipShape(.rect(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.line, lineWidth: 0.5))
-        } else {
-            description
         }
     }
 
@@ -104,7 +123,8 @@ struct DemoMarkdownSelectionDiagnostic: View {
             }
             .scrollPosition($scrollPosition)
             .onAppear { scrollPosition.scrollTo(y: placement.initialOffset) }
-        case .bareLeading, .bareOffset, .card:
+        case .bareLeading, .bareOffset, .card, .paddingOnly, .paddingBackground, .paddingBackgroundClip,
+             .paddingBackgroundStroke, .paddingClip:
             descriptionCard
                 .padding(.top, top)
                 .padding(.leading, left)

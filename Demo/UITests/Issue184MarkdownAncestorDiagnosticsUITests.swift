@@ -13,6 +13,26 @@ final class Issue184MarkdownAncestorDiagnosticsUITests: FixtureUITestCase {
         try checkSelection("markdown-diagnostic-bare-offset", left: 466)
     }
 
+    func testIssue184MarkdownWithPaddingOnly() throws {
+        try checkSelection("markdown-diagnostic-padding", left: 466)
+    }
+
+    func testIssue184MarkdownWithPaddingAndBackground() throws {
+        try checkSelection("markdown-diagnostic-background", left: 466)
+    }
+
+    func testIssue184MarkdownWithPaddingBackgroundAndClip() throws {
+        try checkSelection("markdown-diagnostic-clip", left: 466)
+    }
+
+    func testIssue184MarkdownWithPaddingBackgroundAndStroke() throws {
+        try checkSelection("markdown-diagnostic-stroke", left: 466)
+    }
+
+    func testIssue184MarkdownWithPaddingAndClipWithoutBackground() throws {
+        try checkSelection("markdown-diagnostic-clip-only", left: 466)
+    }
+
     func testIssue184MarkdownInsideClippedPaddedCard() throws {
         try checkSelection("markdown-diagnostic-card", left: 466)
     }
