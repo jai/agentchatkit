@@ -19,10 +19,13 @@ final class Issue184MarkdownSelectionUITests: FixtureUITestCase {
         try keep("issue-184-markdown-before-drag")
         XCTAssertTrue(editMenuItem("Copy").waitForExistence(timeout: 5))
         let handle = origin.withOffset(CGVector(dx: wordEnd, dy: font.lineHeight + 5))
-        let lastRow = origin.withOffset(CGVector(
-            dx: paragraph.frame.width - 3, dy: paragraph.frame.height - font.lineHeight / 2
+        let lastWordEnd = ("juliet kilo omega" as NSString).size(withAttributes: [.font: font]).width
+        // A diagonal drag to the last row's centre stops on row one even in a stock UITextView.
+        // Travel mainly down and extend below the text to allow for the native handle-to-caret offset.
+        let end = origin.withOffset(CGVector(
+            dx: min(lastWordEnd, paragraph.frame.width - 3), dy: paragraph.frame.height + 55
         ))
-        handle.press(forDuration: 0.05, thenDragTo: lastRow, withVelocity: .slow, thenHoldForDuration: 0.2)
+        handle.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         try keep("issue-184-markdown-after-drag")
         let copy = editMenuItem("Copy")
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
@@ -43,6 +46,10 @@ final class Issue184MarkdownSelectionUITests: FixtureUITestCase {
         if item.waitForExistence(timeout: 3) {
             return item
         }
-        return app.menus.buttons[title].firstMatch
+        let menuButton = app.menus.buttons[title].firstMatch
+        if menuButton.exists {
+            return menuButton
+        }
+        return app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
     }
 }
