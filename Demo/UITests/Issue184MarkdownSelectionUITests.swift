@@ -38,6 +38,16 @@ final class Issue184MarkdownSelectionUITests: FixtureUITestCase {
         XCTAssertEqual(selected, "Bravo charlie delta echo foxtrot golf hotel india juliet kilo omega")
     }
 
+    func testIssue184SelectableMarkdownLinkUsesTheHostsOpenURLAction() {
+        launch("markdown-selection")
+        let link = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == 'Open the review' OR value == 'Open the review'")
+        ).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap()
+        wait(element("markdown-selection-link-result"), "label == 'https://example.test/review'")
+    }
+
     private func editMenuItem(_ title: String) -> XCUIElement {
         let item = app.menuItems[title].firstMatch
         if item.waitForExistence(timeout: 3) {

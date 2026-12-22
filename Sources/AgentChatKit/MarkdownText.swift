@@ -48,11 +48,16 @@ public struct MarkdownText: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(macOS)
         .selectable(isSelectable)
+        #else
+        // Markdown body words select in their native text view. Controls remain normal buttons.
+        .textSelection(.disabled)
+        #endif
     }
 
     private var context: MarkdownBlockView.Context {
-        .init(headingFont: headingFont, checkboxes: checkboxes, onCheckbox: onCheckbox, folds: folds)
+        .init(headingFont: headingFont, checkboxes: checkboxes, onCheckbox: onCheckbox, folds: folds, isSelectable: isSelectable)
     }
 }
 
@@ -64,6 +69,7 @@ private struct MarkdownBlockView: View {
         let checkboxes: [Int: Int]
         let onCheckbox: ((Int, Bool) -> Void)?
         let folds: FoldSet
+        let isSelectable: Bool
     }
 
     let block: MarkdownBlock
@@ -81,9 +87,9 @@ private struct MarkdownBlockView: View {
     var body: some View {
         switch block.kind {
         case .paragraph:
-            Text(block.content)
+            words()
         case .heading(let level):
-            Text(block.content)
+            words()
                 .font(context.headingFont ?? (level <= 2 ? theme.font(.headline) : theme.font(.subheadline).weight(.semibold)))
                 .accessibilityAddTraits(.isHeader)
         case .listItem(let marker, let depth):
@@ -91,14 +97,14 @@ private struct MarkdownBlockView: View {
                 .padding(.leading, CGFloat(depth - 1) * MarkdownStyle.indent)
         case .code:
             ScrollView(.horizontal, showsIndicators: false) {
-                theme.code(Text(block.content))
+                code()
                     .fixedSize()
                     .padding(ChatSpace.sm)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.fill.tertiary, in: .rect(cornerRadius: ChatRadius.md))
         case .quote:
-            Text(block.content)
+            words(color: .secondary)
                 .foregroundStyle(.secondary)
                 .padding(.leading, MarkdownStyle.quoteInset)
                 .overlay(alignment: .leading) {
@@ -109,12 +115,33 @@ private struct MarkdownBlockView: View {
         case .rule:
             Divider()
         case let .table(table):
-            MarkdownTableView(table: table)
+            MarkdownTableView(table: table, isSelectable: context.isSelectable)
         case let .image(url):
             MarkdownImage(url: url, alt: String(block.content.characters))
         case let .details(inner):
             details(inner)
         }
+    }
+
+    private func words(color: Color? = nil) -> some View {
+        MarkdownWords(content: block.content, color: color ?? theme.ink, isSelectable: context.isSelectable)
+    }
+
+    @ViewBuilder private func code() -> some View {
+        #if os(iOS)
+        if context.isSelectable {
+            let text = SelectableText(block.content, color: theme.ink)
+            if let style = theme.selectableCode {
+                style(text)
+            } else {
+                text.font(theme.font(.footnote).monospaced())
+            }
+        } else {
+            theme.code(Text(block.content))
+        }
+        #else
+        theme.code(Text(block.content))
+        #endif
     }
 
     @ViewBuilder private func listItem(marker: String) -> some View {
@@ -139,7 +166,7 @@ private struct MarkdownBlockView: View {
                 Text(marker)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                Text(block.content)
+                words()
             }
         }
     }
@@ -180,6 +207,7 @@ private struct MarkdownBlockView: View {
 private struct MarkdownTableView: View {
     @Environment(\.chatTheme) private var theme
     let table: MarkdownTable
+    let isSelectable: Bool
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -204,8 +232,8 @@ private struct MarkdownTableView: View {
         GridRow {
             ForEach(Array(cells.enumerated()), id: \.offset) { column, words in
                 CappedWidth(maxWidth: MarkdownStyle.tableCellMaxWidth) {
-                    Text(words)
-                        .fontWeight(isHeader ? .semibold : nil)
+                    MarkdownWords(content: words, color: theme.ink, isSelectable: isSelectable,
+                                  weight: isHeader ? .semibold : nil)
                         .multilineTextAlignment(textAlignment(column))
                 }
                 .padding(.horizontal, ChatSpace.sm)
@@ -244,6 +272,28 @@ private struct MarkdownTableView: View {
         case .center: .center
         case .trailing: .trailing
         }
+    }
+}
+
+/// Preserve the SwiftUI renderer for the Mac and for iOS chat bubbles whose long press is the whole-message menu.
+private struct MarkdownWords: View {
+    let content: AttributedString
+    let color: Color
+    let isSelectable: Bool
+    var weight: Font.Weight?
+    @Environment(\.font) private var font
+
+    var body: some View {
+        #if os(iOS)
+        if isSelectable {
+            SelectableText(content, color: color)
+                .font(weight.map { (font ?? .body).weight($0) } ?? font)
+        } else {
+            Text(content).fontWeight(weight)
+        }
+        #else
+        Text(content).fontWeight(weight)
+        #endif
     }
 }
 
