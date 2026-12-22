@@ -23,6 +23,7 @@ struct DemoAdoptionFixtures: View {
             case "screenshots-local": DemoScreenshotsScreen(sharesViewer: false)
             case "screenshots-conversation": DemoScreenshotConversation()
             case "message-content": DemoMessageContent()
+            case "markdown-selection": DemoMarkdownSelection()
             case "reply-summary": DemoReplySummary(isOn: true)
             case "reply-summary-off": DemoReplySummary(isOn: false)
             case "composer-paste": DemoComposerPaste()
