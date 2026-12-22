@@ -35,7 +35,7 @@ public struct SelectableText: View {
         #if os(iOS)
         let baseFont = font ?? .body
         let content = NativeSelectableText.attributedContent(
-            words, font: baseFont, fontContext: fontContext, color: color, lineSpacing: spacing, alignment: textAlignment
+            words, style: .init(font: baseFont, fontContext: fontContext, color: color, lineSpacing: spacing, alignment: textAlignment)
         )
         let baseline = content.length > 0
             ? (content.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)?.ascender ?? 0 : 0
@@ -170,26 +170,31 @@ struct NativeSelectableText: UIViewRepresentable {
         return CGSize(width: width, height: ceil(measured.height))
     }
 
+    struct Style {
+        let font: Font
+        let fontContext: Font.Context
+        let color: Color
+        let lineSpacing: CGFloat
+        let alignment: NSTextAlignment
+    }
+
     /// SwiftUI's Markdown attributes are semantic; resolve them against the host's actual font and colour for TextKit.
-    static func attributedContent(
-        _ words: AttributedString, font: Font, fontContext: Font.Context, color: Color, lineSpacing: CGFloat,
-        alignment: NSTextAlignment
-    ) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.alignment = alignment
-        style.lineSpacing = lineSpacing
+    static func attributedContent(_ words: AttributedString, style: Style) -> NSAttributedString {
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.alignment = style.alignment
+        paragraphStyle.lineSpacing = style.lineSpacing
         let content = NSMutableAttributedString()
         for run in words.runs {
             let part = AttributedString(words[run.range])
             let intents = run.inlinePresentationIntent ?? []
-            var runFont = part.swiftUI.font ?? font
+            var runFont = part.swiftUI.font ?? style.font
             if intents.contains(.code) { runFont = runFont.monospaced() }
             if intents.contains(.stronglyEmphasized) { runFont = runFont.weight(.bold) }
             if intents.contains(.emphasized) { runFont = runFont.italic() }
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: runFont.resolve(in: fontContext).ctFont as UIFont,
-                .foregroundColor: UIColor(part.swiftUI.foregroundColor ?? color),
-                .paragraphStyle: style,
+                .font: runFont.resolve(in: style.fontContext).ctFont as UIFont,
+                .foregroundColor: UIColor(part.swiftUI.foregroundColor ?? style.color),
+                .paragraphStyle: paragraphStyle,
             ]
             if let background = part.swiftUI.backgroundColor { attributes[.backgroundColor] = UIColor(background) }
             if intents.contains(.strikethrough) || part.swiftUI.strikethroughStyle != nil {

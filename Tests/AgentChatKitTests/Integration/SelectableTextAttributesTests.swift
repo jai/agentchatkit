@@ -10,8 +10,8 @@ struct SelectableTextAttributesTests {
         let source = "Plain **bold** *italic* `code` ~~strike~~ [link](https://example.test) 🧪"
         let block = try #require(MarkdownBlocks.parse(source).first)
         let native = NativeSelectableText.attributedContent(
-            block.content, font: .system(size: 20), fontContext: EnvironmentValues().fontResolutionContext,
-            color: .red, lineSpacing: 4, alignment: .right
+            block.content, style: .init(font: .system(size: 20), fontContext: EnvironmentValues().fontResolutionContext,
+                                        color: .red, lineSpacing: 4, alignment: .right)
         )
         #expect(native.string == "Plain bold italic code strike link 🧪")
 

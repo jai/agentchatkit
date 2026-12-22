@@ -65,7 +65,7 @@ public struct ChatTheme: Sendable {
         var controlSize: ControlSize
         var symbols: Symbols
         var controls = Controls()
-        var selectableCode: (@MainActor @Sendable (SelectableText) -> AnyView)? = nil
+        var selectableCode: (@MainActor @Sendable (SelectableText) -> AnyView)?
     }
 
     private var box: Box
