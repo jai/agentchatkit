@@ -34,5 +34,22 @@ struct SelectableTextAttributesTests {
         #expect(style.alignment == .right)
         #expect(style.lineSpacing == 4)
     }
+
+    @Test func issue184RestylingPreservesNativeSelection() {
+        let view = UITextView()
+        let coordinator = NativeSelectableText.Coordinator(openURL: OpenURLAction { _ in .handled })
+        let words = "Start 🧪 important words"
+        let selection = (words as NSString).range(of: "important")
+        let first = NSAttributedString(string: words, attributes: [.font: UIFont.systemFont(ofSize: 16)])
+        coordinator.updateContent(first, in: view)
+        view.selectedRange = selection
+        coordinator.updateContent(first, in: view)
+        #expect(view.selectedRange == selection)
+        let revised = NSAttributedString(string: words, attributes: [.font: UIFont.systemFont(ofSize: 24)])
+        coordinator.updateContent(revised, in: view)
+        #expect(view.selectedRange == selection)
+        #expect(view.attributedText.attribute(.font, at: selection.location, effectiveRange: nil) as? UIFont
+            == UIFont.systemFont(ofSize: 24))
+    }
 }
 #endif

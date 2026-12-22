@@ -45,7 +45,12 @@ final class Issue184MarkdownSelectionUITests: FixtureUITestCase {
         ).firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         link.tap()
-        wait(element("markdown-selection-link-result"), "label == 'https://example.test/review'")
+        wait(element("markdown-selection-link-result"), "label == 'https://example.test/review (1)'")
+        link.press(forDuration: 0.8)
+        let open = editMenuItem("Open Link")
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+        wait(element("markdown-selection-link-result"), "label == 'https://example.test/review (2)'")
     }
 
     private func editMenuItem(_ title: String) -> XCUIElement {

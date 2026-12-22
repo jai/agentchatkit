@@ -48,11 +48,11 @@ public struct MarkdownText: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        #if os(macOS)
-        .selectable(isSelectable)
-        #else
+        #if os(iOS)
         // Markdown body words select in their native text view. Controls remain normal buttons.
         .textSelection(.disabled)
+        #else
+        .selectable(isSelectable)
         #endif
     }
 
