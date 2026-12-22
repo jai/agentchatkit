@@ -5,6 +5,7 @@ import SwiftUI
 struct DemoMarkdownSelection: View {
     @State private var copied = ""
     @State private var opened = ""
+    @State private var openCount = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -17,7 +18,8 @@ struct DemoMarkdownSelection: View {
                 .accessibilityIdentifier("markdown-selection-paste")
             MarkdownText("[Open the review](https://example.test/review)")
                 .environment(\.openURL, OpenURLAction { url in
-                    opened = url.absoluteString
+                    openCount += 1
+                    opened = "\(url.absoluteString) (\(openCount))"
                     return .handled
                 })
             Text(opened).accessibilityIdentifier("markdown-selection-link-result")

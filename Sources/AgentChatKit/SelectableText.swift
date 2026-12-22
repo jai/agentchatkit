@@ -15,6 +15,8 @@ public struct SelectableText: View {
     @Environment(\.fontResolutionContext) private var fontContext
     @Environment(\.multilineTextAlignment) private var alignment
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.lineLimit) private var lineLimit
+    @Environment(\.truncationMode) private var truncationMode
     @Environment(\.openURL) private var openURL
     #endif
 
@@ -37,7 +39,7 @@ public struct SelectableText: View {
         )
         let baseline = content.length > 0
             ? (content.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)?.ascender ?? 0 : 0
-        NativeSelectableText(content: content, openURL: openURL)
+        NativeSelectableText(content: content, maximumLines: lineLimit ?? 0, lineBreakMode: lineBreakMode, openURL: openURL)
             .alignmentGuide(.firstTextBaseline) { _ in baseline }
         #else
         Text(words)
@@ -56,12 +58,24 @@ public struct SelectableText: View {
         @unknown default: .natural
         }
     }
+
+    private var lineBreakMode: NSLineBreakMode {
+        guard lineLimit != nil else { return .byWordWrapping }
+        return switch truncationMode {
+        case .head: .byTruncatingHead
+        case .middle: .byTruncatingMiddle
+        case .tail: .byTruncatingTail
+        @unknown default: .byTruncatingTail
+        }
+    }
     #endif
 }
 
 #if os(iOS)
 struct NativeSelectableText: UIViewRepresentable {
     let content: NSAttributedString
+    let maximumLines: Int
+    let lineBreakMode: NSLineBreakMode
     let openURL: OpenURLAction
 
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -74,9 +88,44 @@ struct NativeSelectableText: UIViewRepresentable {
 
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
             guard case let .link(url) = textItem.content else { return defaultAction }
-            return UIAction(title: defaultAction.title, image: defaultAction.image) { [weak self] _ in
-                self?.openURL(url)
+            return openLink(url, title: defaultAction.title, image: defaultAction.image)
+        }
+
+        func textView(
+            _ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu
+        ) -> UITextItem.MenuConfiguration? {
+            guard case let .link(url) = textItem.content else { return UITextItem.MenuConfiguration(menu: defaultMenu) }
+            // UIKit's generated link preview/menu would open the URL outside the host's OpenURLAction.
+            let copy = UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
+                Pasteboard.copy(url.absoluteString)
             }
+            let menu = UIMenu(children: [openLink(url, title: "Open Link", image: UIImage(systemName: "arrow.up.right")), copy])
+            return UITextItem.MenuConfiguration(preview: nil, menu: menu)
+        }
+
+        private func openLink(_ url: URL, title: String, image: UIImage?) -> UIAction {
+            UIAction(title: title, image: image) { [weak self] _ in self?.openURL(url) }
+        }
+
+        func updateContent(_ content: NSAttributedString, in view: UITextView) {
+            let sameWords = (view.text ?? "").utf16.elementsEqual(content.string.utf16)
+            // Compare the last input as TextKit can substitute fonts or normalize attributes in the actual view.
+            guard appliedContent != content || !sameWords else { return }
+            appliedContent = content
+            if sameWords {
+                // Restyling should never reset the user's selection while the words have stayed the same.
+                let selection = view.selectedRange
+                view.textStorage.beginEditing()
+                content.enumerateAttributes(in: NSRange(location: 0, length: content.length)) { attributes, range, _ in
+                    view.textStorage.setAttributes(attributes, range: range)
+                }
+                // apple-lint: allow raw-keyboard-dismissal: balances NSTextStorage.beginEditing to batch attribute changes
+                view.textStorage.endEditing()
+                if view.selectedRange != selection { view.selectedRange = selection }
+            } else {
+                view.attributedText = content
+            }
+            view.invalidateIntrinsicContentSize()
         }
     }
 
@@ -85,15 +134,13 @@ struct NativeSelectableText: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+        let view = TintedTextView()
         view.delegate = context.coordinator
         view.isEditable = false
         view.isSelectable = true
         view.isScrollEnabled = false
         view.backgroundColor = .clear
-        let accent = UIColor(Color.accentColor)
-        view.tintColor = accent
-        view.linkTextAttributes = [.foregroundColor: accent]
+        view.linkTextAttributes = [.foregroundColor: view.tintColor ?? UIColor.link]
         view.clipsToBounds = false
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
@@ -103,22 +150,12 @@ struct NativeSelectableText: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.openURL = openURL
-        let sameWords = (view.text ?? "").utf16.elementsEqual(content.string.utf16)
-        // Compare the last input as TextKit can substitute fonts or normalize attributes in the actual view.
-        guard context.coordinator.appliedContent != content || !sameWords else { return }
-        context.coordinator.appliedContent = content
-        if sameWords {
-            // Restyling should never reset the user's selection while the words have stayed the same.
-            view.textStorage.beginEditing()
-            content.enumerateAttributes(in: NSRange(location: 0, length: content.length)) { attributes, range, _ in
-                view.textStorage.setAttributes(attributes, range: range)
-            }
-            // apple-lint: allow raw-keyboard-dismissal: balances NSTextStorage.beginEditing to batch attribute changes
-            view.textStorage.endEditing()
-        } else {
-            view.attributedText = content
+        if view.textContainer.maximumNumberOfLines != maximumLines || view.textContainer.lineBreakMode != lineBreakMode {
+            view.textContainer.maximumNumberOfLines = maximumLines
+            view.textContainer.lineBreakMode = lineBreakMode
+            view.invalidateIntrinsicContentSize()
         }
-        view.invalidateIntrinsicContentSize()
+        context.coordinator.updateContent(content, in: view)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context _: Context) -> CGSize? {
@@ -163,6 +200,14 @@ struct NativeSelectableText: UIViewRepresentable {
             content.append(NSAttributedString(string: String(part.characters), attributes: attributes))
         }
         return content
+    }
+}
+
+/// Let native selection handles and links follow the host's inherited UIKit tint, including changes at runtime.
+private final class TintedTextView: UITextView {
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        linkTextAttributes = [.foregroundColor: tintColor ?? UIColor.link]
     }
 }
 #endif
