@@ -65,6 +65,7 @@ public struct ChatTheme: Sendable {
         var controlSize: ControlSize
         var symbols: Symbols
         var controls = Controls()
+        var selectableCode: (@MainActor @Sendable (SelectableText) -> AnyView)? = nil
     }
 
     private var box: Box
@@ -87,6 +88,17 @@ public struct ChatTheme: Sendable {
             // Two closures cannot be compared: a change is always another theme.
             var values = box.values
             values.code = newValue
+            box = Box(values)
+        }
+    }
+
+    /// The host's fenced code styling when its Markdown supports native selection on iOS. With no override,
+    /// selectable fences use the host's footnote font in its monospaced variant. Other code uses `code`.
+    public var selectableCode: (@MainActor @Sendable (SelectableText) -> AnyView)? {
+        get { box.values.selectableCode }
+        set {
+            var values = box.values
+            values.selectableCode = newValue
             box = Box(values)
         }
     }
