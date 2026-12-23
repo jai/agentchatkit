@@ -1,6 +1,6 @@
 # The shared Apple rules, pinned to a release, with DurableNetworking's: those keep every network call inside
 # DurableNetworking.
-parent_config: https://raw.githubusercontent.com/jai/apple-lint/v1.2.0/swiftlint/common-networking.yml
+parent_config: https://raw.githubusercontent.com/jai/apple-lint/v1.3.0/swiftlint/common-networking.yml
 
 included:
   - Sources
