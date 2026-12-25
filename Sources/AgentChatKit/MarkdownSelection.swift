@@ -25,7 +25,7 @@ struct MarkdownSelectionOverlay: NSViewRepresentable {
         view.textContainer?.lineFragmentPadding = 0
         view.textContainer?.widthTracksTextView = true
         view.textContainer?.heightTracksTextView = false
-        view.textContainer?.containerSize = NSSize(width: 0, height: .greatestFiniteMagnitude)
+        view.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         view.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor.withAlphaComponent(0.45)]
         view.delegate = view
         return view

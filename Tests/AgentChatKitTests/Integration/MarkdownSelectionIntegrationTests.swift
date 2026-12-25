@@ -88,5 +88,17 @@ struct MarkdownSelectionIntegrationTests {
         view.selectAll(nil)
         #expect(view.selectedRange().length > selection.length)
     }
+
+    @Test func issue193StreamingDefersTextKitLayoutUntilSelectionStarts() throws {
+        let blocks = MarkdownBlocks.parse(description)
+        let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
+        let font = NSFont.systemFont(ofSize: 14)
+        let view = MarkdownSelectionView(frame: NSRect(x: 0, y: 0, width: 380, height: 500))
+        view.source = MarkdownSelectionSource(passage: passage, inset: 0, spacing: 0, body: font, title: font, subtitle: font)
+        #expect(view.textStorage?.length == 0)
+        view.selectAll(nil)
+        #expect(view.string.contains("Paragraph 300"))
+        #expect(view.selectedRange().length == view.textStorage?.length)
+    }
 }
 #endif
