@@ -65,25 +65,9 @@ private struct MarkdownBody: View {
             #if os(macOS)
             ForEach(MarkdownPassage.group(blocks, hasActions: context.onCheckbox != nil)) { passage in
                 if passage.blocks.count > 1 {
-                    VStack(alignment: .leading, spacing: ChatSpace.sm) {
-                        ForEach(passage.sections) { section in
-                            MarkdownSection(
-                                section: section, context: context,
-                                inset: section.id == blocks.first?.id ? firstBlockInset : 0
-                            )
-                            .equatable()
-                        }
-                    }
-                    .textSelection(.disabled)
-                    .overlay(alignment: .topLeading) {
-                        if context.isSelectable {
-                            MarkdownSelectionOverlay(
-                                passage: passage, headingFont: context.headingFont,
-                                inset: passage.id == blocks.first?.id ? firstBlockInset : 0
-                            )
-                            .accessibilityHidden(true)
-                        }
-                    }
+                    MarkdownPassageView(
+                        passage: passage, context: context, inset: passage.id == blocks.first?.id ? firstBlockInset : 0
+                    )
                 } else if let block = passage.blocks.first {
                     single(block)
                 }
@@ -103,6 +87,37 @@ private struct MarkdownBody: View {
 }
 
 #if os(macOS)
+/// A reply can grow for a long time with no pointer over it. Avoid involving an AppKit view in its
+/// layout until the reader enters the passage. Keep it across drags outside the passage and keyboard use.
+private struct MarkdownPassageView: View {
+    let passage: MarkdownPassage
+    let context: MarkdownBlockView.Context
+    let inset: CGFloat
+    @State private var hasPointer = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ChatSpace.sm) {
+            ForEach(passage.sections) { section in
+                MarkdownSection(section: section, context: context, inset: section.id == passage.id ? inset : 0)
+                    .equatable()
+            }
+        }
+        .textSelection(.disabled)
+        .contentShape(.rect)
+        .onHover { inside in
+            if inside, context.isSelectable {
+                hasPointer = true
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if context.isSelectable, hasPointer {
+                MarkdownSelectionOverlay(passage: passage, headingFont: context.headingFont, inset: inset)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 /// SwiftUI otherwise revisits every block of a growing reply on each token. Give it stable groups of
 /// prose so only the group containing a change needs to be laid out again. Controls have their own views.
 private struct MarkdownSection: View, Equatable {
