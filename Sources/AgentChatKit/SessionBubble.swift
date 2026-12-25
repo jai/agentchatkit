@@ -51,6 +51,9 @@ public struct SessionBubble<Accessory: View>: View {
                         .selectable(isSelectingWords)
                 } else {
                     MarkdownText(text, isSelectable: isSelectingWords)
+                        #if os(macOS)
+                        .environment(\.markdownUsesBubbleMenu, showsMenu)
+                        #endif
                 }
             }
             .font(theme.font(.callout))

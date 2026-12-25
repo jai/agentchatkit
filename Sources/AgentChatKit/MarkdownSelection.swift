@@ -2,6 +2,10 @@
 import AppKit
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var markdownUsesBubbleMenu = false
+}
+
 /// SwiftUI has already shaped the words, chosen a font for each run and wrapped the lines. Use its actual
 /// coordinates for the native selection instead of asking TextKit to guess the same typography a second time.
 struct MarkdownTextLayout: Equatable {
@@ -16,6 +20,7 @@ struct MarkdownSelectionOverlay: NSViewRepresentable {
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var direction
     @Environment(\.multilineTextAlignment) private var alignment
+    @Environment(\.markdownUsesBubbleMenu) private var usesBubbleMenu
 
     func makeNSView(context: Context) -> MarkdownSelectionSurface {
         MarkdownSelectionSurface(frame: .zero)
@@ -24,6 +29,7 @@ struct MarkdownSelectionOverlay: NSViewRepresentable {
     func updateNSView(_ view: MarkdownSelectionSurface, context: Context) {
         view.openURL = openURL
         view.highlight = highlight
+        view.usesBubbleMenu = usesBubbleMenu
         view.update(MarkdownSelectionSource(
             passage: passage, layouts: layouts, direction: direction, alignment: alignment
         ))
@@ -53,12 +59,34 @@ struct MarkdownHighlightLayer: NSViewRepresentable {
 final class MarkdownHighlightView: NSView {
     weak var highlight: MarkdownHighlight?
     override var isFlipped: Bool { true }
+    private var emphasized = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self)
+        guard let window else { return }
+        // AppKit updates the window after a first-responder change, including when focus
+        // moves to a non-text control. Only repaint if the selection's emphasis changed.
+        for name in [NSWindow.didUpdateNotification, NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.addObserver(self, selector: #selector(updateFocus), name: name, object: window)
+        }
+        updateFocus()
+    }
+
+    @objc private func updateFocus() {
+        let active = window?.isKeyWindow == true && window?.firstResponder === highlight?.selection
+        guard active != emphasized else { return }
+        emphasized = active
+        needsDisplay = true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let selection = highlight?.selection, selection.selectedRange().length > 0,
               let manager = selection.layoutManager, let container = selection.textContainer else { return }
         let range = manager.glyphRange(forCharacterRange: selection.selectedRange(), actualCharacterRange: nil)
-        NSColor.selectedTextBackgroundColor.setFill()
+        let color = emphasized ? NSColor.selectedTextBackgroundColor : .unemphasizedSelectedTextBackgroundColor
+        color.setFill()
         manager.enumerateEnclosingRects(
             forGlyphRange: range, withinSelectedGlyphRange: range, in: container
         ) { rect, _ in
@@ -69,6 +97,7 @@ final class MarkdownHighlightView: NSView {
 
 /// Keep the plain surface cheap while a message is streaming. The text system is made on first use.
 final class MarkdownSelectionSurface: NSView {
+    var usesBubbleMenu = false
     private(set) var source: MarkdownSelectionSource?
     var openURL: OpenURLAction?
     private(set) var selectionView: MarkdownSelectionView?
@@ -82,6 +111,16 @@ final class MarkdownSelectionSurface: NSView {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // Let the enclosing SwiftUI bubble handle its own context menu, even after a text view
+    // has been installed. Other Markdown hosts retain the standard AppKit text menu.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if usesBubbleMenu, let event = NSApp.currentEvent,
+           event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
+            return nil
+        }
+        return super.hitTest(point)
+    }
 
     override func mouseDown(with event: NSEvent) {
         let view = makeSelectionView()
@@ -137,7 +176,7 @@ struct MarkdownSelectionSource: Equatable {
     var direction: LayoutDirection = .leftToRight
     var alignment: TextAlignment = .leading
 
-    @MainActor func text() -> NSAttributedString {
+    @MainActor func text() -> NSMutableAttributedString {
         let result = NSMutableAttributedString()
         var afterItem = false
         let style = NSMutableParagraphStyle()
@@ -244,10 +283,16 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
     private func install(_ source: MarkdownSelectionSource) {
         guard let storage = textStorage, let manager = layoutManager else { return }
         let lines = source.lines
-        if !lines.isEmpty {
-            manager.typesetter = MarkdownTypesetter(lines: lines)
+        // Layout preferences can briefly be incomplete during an edit. A typesetter from an
+        // earlier message must never index the new text, even for the first layout pass.
+        manager.typesetter = lines.isEmpty ? NSTypesetter.sharedSystemTypesetter : MarkdownTypesetter(lines: lines)
+        let text = source.text()
+        if lines.isEmpty {
+            text.addAttribute(
+                .font, value: NSFont.systemFont(ofSize: NSFont.systemFontSize), range: NSRange(location: 0, length: text.length)
+            )
         }
-        storage.setAttributedString(source.text())
+        storage.setAttributedString(text)
         if let superview { frame = superview.bounds }
         if let textContainer { manager.ensureLayout(for: textContainer) }
         laidOut = source

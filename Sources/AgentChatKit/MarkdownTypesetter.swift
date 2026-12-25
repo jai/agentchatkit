@@ -33,7 +33,7 @@ extension MarkdownSelectionSource {
             }
             guard let layout = texts.popFirst() else { return [] }
             var words = layout.lines(for: block.content, at: offset)
-            if case .listItem = block.kind, let marker = result.popLast(), !words.isEmpty {
+            if case .listItem = block.kind, !words.isEmpty, let marker = result.popLast() {
                 words[0].rect = marker.rect.union(words[0].rect)
                 words[0].glyphs.insert(contentsOf: marker.glyphs, at: 0)
                 words[0].range = NSRange(location: marker.range.location, length: NSMaxRange(words[0].range) - marker.range.location)
@@ -73,9 +73,10 @@ private extension MarkdownTextLayout {
             }
             let location = glyphs.map(\.offset).min() ?? start
             if let previous = result.indices.last {
-                result[previous].range.length = location - result[previous].range.location
+                result[previous].range.length = max(0, location - result[previous].range.location)
             }
-            result.append(MarkdownLine(rect: rect, range: NSRange(location: location, length: start + count - location), glyphs: glyphs))
+            let range = NSRange(location: location, length: max(0, start + count - location))
+            result.append(MarkdownLine(rect: rect, range: range, glyphs: glyphs))
         }
         return result
     }
@@ -94,18 +95,24 @@ final class MarkdownTypesetter: NSTypesetter {
     override func layoutCharacters(
         in characterRange: NSRange, for manager: NSLayoutManager, maximumNumberOfLineFragments limit: Int
     ) -> NSRange {
-        guard let container = manager.textContainers.first else { return NSRange(location: characterRange.location, length: 0) }
+        let empty = NSRange(location: characterRange.location, length: 0)
+        guard let container = manager.textContainers.first, let storage = manager.textStorage else { return empty }
+        let glyphCount = manager.numberOfGlyphs
         var end = characterRange.location
         for line in lines.lazy.filter({ NSMaxRange($0.range) > characterRange.location }).prefix(limit) {
-            let range = manager.glyphRange(forCharacterRange: line.range, actualCharacterRange: nil)
+            let characters = NSIntersectionRange(line.range, NSRange(location: 0, length: storage.length))
+            guard characters.length > 0 else { continue }
+            let range = manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
+            guard range.length > 0, NSMaxRange(range) <= glyphCount else { continue }
             manager.setTextContainer(container, forGlyphRange: range)
             manager.setLineFragmentRect(line.rect, forGlyphRange: range, usedRect: line.rect)
-            for glyph in line.glyphs {
+            for glyph in line.glyphs where NSLocationInRange(glyph.offset, characters) {
                 let index = manager.glyphIndexForCharacter(at: glyph.offset)
+                guard index < glyphCount else { continue }
                 let point = CGPoint(x: glyph.rect.minX - line.rect.minX, y: line.rect.height)
                 manager.setLocation(point, forStartOfGlyphRange: NSRange(location: index, length: 1))
             }
-            end = NSMaxRange(line.range)
+            end = NSMaxRange(characters)
             if end >= NSMaxRange(characterRange) { break }
         }
         return NSRange(location: characterRange.location, length: end - characterRange.location)

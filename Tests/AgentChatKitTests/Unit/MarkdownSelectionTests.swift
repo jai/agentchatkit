@@ -11,6 +11,25 @@ struct MarkdownSelectionTests {
         return MarkdownSelectionSource(passage: passage).text()
     }
 
+    @Test func issue193MissingLayoutsResetTheTypesetterBeforeChangingText() throws {
+        let blocks = MarkdownBlocks.parse("One.\n\nTwo.")
+        let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
+        let surface = MarkdownSelectionSurface(frame: NSRect(x: 0, y: 0, width: 180, height: 100))
+        surface.update(MarkdownSelectionSource(passage: passage))
+        let view = surface.makeSelectionView()
+        let manager = try #require(view.layoutManager)
+        // The old layout is longer than the replacement and must not see its new storage.
+        manager.typesetter = MarkdownTypesetter(lines: [
+            MarkdownLine(rect: .zero, range: NSRange(location: 0, length: 80), glyphs: []),
+        ])
+        view.selectAll(nil)
+        #expect(!(manager.typesetter is MarkdownTypesetter))
+        let storage = try #require(view.textStorage)
+        #expect(storage.attribute(.font, at: 0, effectiveRange: nil) is NSFont)
+        #expect(view.string == "One.\nTwo.")
+        #expect(view.selectedRange().length == storage.length)
+    }
+
     @Test func issue193ParagraphsAndListItemsCopyInReadingOrder() throws {
         let text = try layout("First.\n\nSecond.\n\n- One\n- Two")
         #expect(MarkdownSelectionView.plainText(text) == "First.\n\nSecond.\n\n• One\n• Two")

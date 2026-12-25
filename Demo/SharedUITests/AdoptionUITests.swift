@@ -255,6 +255,27 @@ final class AdoptionUITests: FixtureUITestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
+    func testIssue193SelectingTextKeepsTheBubblesMenuOnTheWords() {
+        launch("reply-menu")
+        let reply = words("CI on main")
+        openMenu(reply)
+        activate(app.menuItems["Select Text"])
+        let paragraph = words("The final answer")
+        XCTAssertTrue(paragraph.waitForExistence(timeout: 5))
+        paragraph.hover()
+        paragraph.rightClick()
+        XCTAssertTrue(app.menuItems["Stop Selecting"].waitForExistence(timeout: 5))
+        XCTAssertTrue(copyItem.exists)
+        XCTAssertTrue(summarizeItem.exists)
+        app.typeKey(.escape, modifierFlags: [])
+        paragraph.doubleClick()
+        paragraph.rightClick()
+        XCTAssertTrue(app.menuItems["Stop Selecting"].waitForExistence(timeout: 5))
+        XCTAssertTrue(copyItem.exists)
+        XCTAssertTrue(summarizeItem.exists)
+        activate(app.menuItems["Stop Selecting"])
+    }
+
     func testIssue193MarkdownSelectionCrossesParagraphsAndListItems() {
         launch("markdown-selection")
         let first = words("The first paragraph")

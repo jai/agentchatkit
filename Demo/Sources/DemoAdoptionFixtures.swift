@@ -24,6 +24,7 @@ struct DemoAdoptionFixtures: View {
             case "screenshots-conversation": DemoScreenshotConversation()
             case "message-content": DemoMessageContent()
             #if os(macOS)
+            case "reply-menu": DemoReplySummary(isOn: true, hasParagraphs: true)
             case "markdown-hover":
                 let image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
                 MarkdownText("""

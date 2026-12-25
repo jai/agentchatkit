@@ -194,7 +194,9 @@ private struct MarkdownPassageView: View {
                 }
             }
         }
-        .selectable(context.isSelectable && !active)
+        // A multi-block passage has one native selection. Keep SwiftUI's independent
+        // text selections disabled throughout its lifetime so hover never replaces the words.
+        .textSelection(.disabled)
         .background {
             if active {
                 MarkdownHighlightLayer(highlight: highlight)
