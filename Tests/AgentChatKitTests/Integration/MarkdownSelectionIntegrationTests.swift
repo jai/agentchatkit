@@ -93,13 +93,15 @@ struct MarkdownSelectionIntegrationTests {
         let blocks = MarkdownBlocks.parse(description)
         let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
         let font = NSFont.systemFont(ofSize: 14)
-        let view = MarkdownSelectionView(frame: NSRect(x: 0, y: 0, width: 380, height: 500))
+        let surface = MarkdownSelectionSurface(frame: NSRect(x: 0, y: 0, width: 380, height: 500))
         var layouts = 0
-        view.source = {
+        surface.source = {
             layouts += 1
             return MarkdownSelectionSource(passage: passage, inset: 0, spacing: 0, body: font, title: font, subtitle: font)
         }
         #expect(layouts == 0)
+        #expect(surface.selectionView == nil)
+        let view = surface.makeSelectionView()
         #expect(view.textStorage?.length == 0)
         view.selectAll(nil)
         #expect(layouts == 1)

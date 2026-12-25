@@ -14,24 +14,11 @@ struct MarkdownSelectionOverlay: NSViewRepresentable {
     @Environment(\.lineSpacing) private var spacing
     @Environment(\.openURL) private var openURL
 
-    func makeNSView(context: Context) -> MarkdownSelectionView {
-        let view = MarkdownSelectionView(frame: .zero)
-        view.isEditable = false
-        view.isSelectable = true
-        view.drawsBackground = false
-        view.isVerticallyResizable = false
-        view.isHorizontallyResizable = false
-        view.textContainerInset = .zero
-        view.textContainer?.lineFragmentPadding = 0
-        view.textContainer?.widthTracksTextView = true
-        view.textContainer?.heightTracksTextView = false
-        view.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
-        view.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor.withAlphaComponent(0.45)]
-        view.delegate = view
-        return view
+    func makeNSView(context: Context) -> MarkdownSelectionSurface {
+        MarkdownSelectionSurface(frame: .zero)
     }
 
-    func updateNSView(_ view: MarkdownSelectionView, context: Context) {
+    func updateNSView(_ view: MarkdownSelectionSurface, context: Context) {
         view.openURL = openURL
         // Keep the current passage by value. Resolve the environment and build TextKit's attributes only
         // when a gesture or Select All asks for them. Streaming updates only replace this closure.
@@ -48,6 +35,43 @@ struct MarkdownSelectionOverlay: NSViewRepresentable {
             title: title.resolve(in: fonts).ctFont as NSFont,
             subtitle: subtitle.resolve(in: fonts).ctFont as NSFont
         )
+    }
+}
+
+/// A plain view has no text system or intrinsic text size. In particular SwiftUI can resize it as a
+/// response grows without resizing an NSTextView, invalidating its layout or querying its text container.
+final class MarkdownSelectionSurface: NSView {
+    var source: (() -> MarkdownSelectionSource)?
+    var openURL: OpenURLAction?
+    private(set) var selectionView: MarkdownSelectionView?
+
+    override func mouseDown(with event: NSEvent) {
+        let view = makeSelectionView()
+        window?.makeFirstResponder(view)
+        view.mouseDown(with: event)
+    }
+
+    func makeSelectionView() -> MarkdownSelectionView {
+        if let selectionView { return selectionView }
+        let view = MarkdownSelectionView(frame: bounds)
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.isVerticallyResizable = false
+        view.isHorizontallyResizable = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.heightTracksTextView = false
+        view.textContainer?.containerSize = NSSize(width: bounds.width, height: CGFloat.greatestFiniteMagnitude)
+        view.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor.withAlphaComponent(0.45)]
+        view.delegate = view
+        view.autoresizingMask = [.width, .height]
+        view.source = { [weak self] in self?.source?() }
+        view.openURL = openURL
+        addSubview(view)
+        selectionView = view
+        return view
     }
 }
 
@@ -145,7 +169,7 @@ private extension NSAttributedString.Key {
 
 final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
     var openURL: OpenURLAction?
-    var source: (() -> MarkdownSelectionSource)?
+    var source: (() -> MarkdownSelectionSource?)?
     private var laidOut: MarkdownSelectionSource?
 
     override func mouseDown(with event: NSEvent) {

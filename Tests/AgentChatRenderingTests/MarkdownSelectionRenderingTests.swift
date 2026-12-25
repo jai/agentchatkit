@@ -94,6 +94,11 @@ struct MarkdownSelectionRenderingTests {
         window.contentView = host
         defer { window.close() }
         host.layoutSubtreeIfNeeded()
+        // SwiftUI materializes its accessibility tree on demand. Ask the in-process test application
+        // to expose it, and restore that runtime flag before this test exits.
+        let request = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        _ = NSApplication.shared.perform(request, with: true, with: "AXEnhancedUserInterface")
+        defer { _ = NSApplication.shared.perform(request, with: false, with: "AXEnhancedUserInterface") }
         let until = Date(timeIntervalSinceNow: 2)
         var roles: [String] = []
         while !roles.contains("AXHeading"), Date.now < until {
