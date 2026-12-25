@@ -77,6 +77,12 @@ private struct MarkdownBody: View {
                         single(block)
                     }
                 }
+            } else if blocks.allSatisfy({ $0.kind == .paragraph }) {
+                // A stream of ordinary paragraphs needs no per-row theme lookup or switch on block kind.
+                ForEach(blocks) { block in
+                    Text(block.content)
+                        .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
+                }
             } else {
                 ForEach(blocks) { single($0) }
             }
