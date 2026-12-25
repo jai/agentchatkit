@@ -87,8 +87,15 @@ private struct MarkdownBody: View {
                 ForEach(blocks) { single($0) }
             }
         }
-        .onHover { inside in
-            if inside { hasPointer = true }
+        .overlay {
+            if context.isSelectable, !hasPointer {
+                // One tracking region for the passage, independent of how many Text views it contains.
+                Color.clear
+                    .contentShape(.rect)
+                    .onHover { inside in
+                        if inside { hasPointer = true }
+                    }
+            }
         }
         #else
         VStack(alignment: .leading, spacing: ChatSpace.sm) {
