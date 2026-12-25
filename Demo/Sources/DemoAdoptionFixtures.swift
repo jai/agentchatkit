@@ -24,6 +24,19 @@ struct DemoAdoptionFixtures: View {
             case "screenshots-conversation": DemoScreenshotConversation()
             case "message-content": DemoMessageContent()
             #if os(macOS)
+            case "markdown-partial":
+                MarkdownText("""
+                A short introduction.
+
+                begin begin
+
+                A paragraph with **bold**, `code` and 🧭.
+
+                finish finish
+                """)
+                .font(.system(size: 12))
+                .lineSpacing(3)
+                .frame(width: 320)
             case "markdown-description":
                 ScrollView {
                     MarkdownText((1...300).map { "Paragraph \($0) has **bold** words." }.joined(separator: "\n\n"))

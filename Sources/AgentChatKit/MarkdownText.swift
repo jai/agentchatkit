@@ -3,11 +3,13 @@ import SwiftUI
 /// Markdown drawn as GitHub draws it: paragraphs, headings, nested bullet, numbered and task lists, fenced code and
 /// tables that scroll sideways when wide, quotes, rules, images and `<details>` sections that open in place, with bold,
 /// italic, strikethrough, `code` and links inside them. On macOS adjacent prose shares a selection while retaining
-/// the same SwiftUI layout and accessibility as the other platforms.
+/// the same SwiftUI layout and accessibility as the other platforms. Code, tables, images and controls end
+/// a passage. Command-A selects the current passage.
 public struct MarkdownText: View {
     #if os(macOS)
     private let source: String
     @State private var stream = MarkdownStream()
+    /// Parses the source on each access. The rendered view keeps its own per-message streaming snapshot.
     public var blocks: [MarkdownBlock] { MarkdownBlocks.parse(source) }
     #else
     public let blocks: [MarkdownBlock]
@@ -16,7 +18,7 @@ public struct MarkdownText: View {
     private let headingFont: Font?
     private let onCheckbox: ((Int, Bool) -> Void)?
     /// By block: which checkbox of the text it is, counting from 0, as the Worker counts them.
-    #if os(iOS)
+    #if !os(macOS)
     private let checkboxes: [Int: Int]
     #endif
     /// Room kept clear beside the first block only, for buttons over its top corner: the rest uses the full width.
@@ -72,49 +74,32 @@ public struct MarkdownText: View {
 }
 
 /// Keep the same block views, including their own heading traits and list layout, whether or not selection is on.
-private struct MarkdownBody: View {
+struct MarkdownBody: View {
     let blocks: [MarkdownBlock]
     let context: MarkdownBlockView.Context
     let firstBlockInset: CGFloat
 
     #if os(macOS)
-    @State private var hasPointer = false
+    @State var hasPointer = false
     #endif
 
     var body: some View {
         #if os(macOS)
         VStack(alignment: .leading, spacing: ChatSpace.sm) {
-            if hasPointer, context.isSelectable {
-                ForEach(MarkdownPassage.group(blocks, hasActions: context.onCheckbox != nil)) { passage in
-                    if passage.blocks.count > 1 {
-                        MarkdownPassageView(
-                            passage: passage, context: context, inset: passage.id == blocks.first?.id ? firstBlockInset : 0
-                        )
-                    } else if let block = passage.blocks.first {
-                        single(block)
-                    }
+            ForEach(MarkdownPassage.group(blocks, hasActions: context.onCheckbox != nil)) { passage in
+                if passage.blocks.count > 1 {
+                    MarkdownPassageView(
+                        passage: passage, context: context, inset: passage.id == blocks.first?.id ? firstBlockInset : 0,
+                        active: hasPointer && context.isSelectable
+                    )
+                } else if let block = passage.blocks.first {
+                    single(block)
                 }
-            } else if blocks.count > 1, blocks.allSatisfy({ $0.kind == .paragraph }) {
-                // Keep the finished paragraphs in one stable view as the last paragraph grows. This
-                // avoids invalidating their native SwiftUI text layouts on each update.
-                MarkdownParagraphs(blocks: blocks.dropLast(), inset: firstBlockInset)
-                    .equatable()
-                if let last = blocks.last {
-                    Text(last.content)
-                }
-            } else {
-                ForEach(blocks) { single($0) }
             }
         }
-        .overlay {
-            if context.isSelectable, !hasPointer {
-                // One tracking region for the passage, independent of how many Text views it contains.
-                Color.clear
-                    .contentShape(.rect)
-                    .onHover { inside in
-                        if inside { hasPointer = true }
-                    }
-            }
+        .contentShape(.rect)
+        .onHover { inside in
+            if inside { hasPointer = true }
         }
         #else
         VStack(alignment: .leading, spacing: ChatSpace.sm) {
@@ -155,9 +140,10 @@ private struct MarkdownBody: View {
         guard !letters.isEmpty, letters.allSatisfy(Self.isLetter), end != 46 || added.first == 32,
               previous.hasSuffix(String(last.content[run.range].characters))
         else { return false }
-        // A link definition can end in the same letters as the last visible paragraph.
+        // A link definition can end in the same letters as visible text. A bare "1." after
+        // a hard break becomes a list marker as soon as the next token adds a space.
         let line = previous.reversed().prefix { !$0.isNewline }
-        guard !line.contains("]") else { return false }
+        guard !line.contains("]"), line.contains(where: \.isLetter) else { return false }
         let words = AttributedString(String(decoding: added, as: UTF8.self), attributes: run.attributes)
         blocks[blocks.count - 1].content.append(words)
         return true
@@ -192,18 +178,31 @@ private struct MarkdownPassageView: View {
     let passage: MarkdownPassage
     let context: MarkdownBlockView.Context
     let inset: CGFloat
+    let active: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatSpace.sm) {
-            ForEach(passage.blocks) { block in
-                MarkdownBlockView(block: block, context: context)
-                    .padding(.trailing, block.id == passage.id ? inset : 0)
+            if passage.blocks.allSatisfy({ $0.kind == .paragraph }) {
+                MarkdownParagraphs(blocks: passage.blocks.dropLast(), inset: inset)
+                    .equatable()
+                if let last = passage.blocks.last { Text(last.content) }
+            } else {
+                ForEach(passage.blocks) { block in
+                    MarkdownBlockView(block: block, context: context)
+                        .padding(.trailing, block.id == passage.id ? inset : 0)
+                }
             }
         }
-        .textSelection(.disabled)
-        .overlay(alignment: .topLeading) {
-            MarkdownSelectionOverlay(passage: passage, headingFont: context.headingFont, inset: inset)
-                .accessibilityHidden(true)
+        .selectable(context.isSelectable && !active)
+        .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+            if active {
+                GeometryReader { proxy in
+                    MarkdownSelectionOverlay(
+                        passage: passage, layouts: layouts.map { MarkdownTextLayout(origin: proxy[$0.origin], layout: $0.layout) }
+                    )
+                    .accessibilityHidden(true)
+                }
+            }
         }
     }
 }
@@ -240,7 +239,7 @@ struct MarkdownPassage: Identifiable, Equatable {
 #endif
 
 /// One block of `MarkdownText`, and the blocks inside it.
-private struct MarkdownBlockView: View {
+struct MarkdownBlockView: View {
     @Environment(\.chatTheme) private var theme
     struct Context {
         let headingFont: Font?
@@ -272,7 +271,7 @@ private struct MarkdownBlockView: View {
                 #if os(macOS)
                 // A selectable Text exposes a pair of AXStaticText elements. Keep one heading in the rotor
                 // while the shared selection layer handles the pointer.
-                .accessibilityElement(children: .ignore)
+                .accessibilityElement(children: block.content.runs.contains { $0.link != nil } ? .contain : .ignore)
                 .accessibilityLabel(Text(block.content))
                 #endif
                 .accessibilityAddTraits(.isHeader)

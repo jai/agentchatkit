@@ -5,14 +5,10 @@ import Testing
 
 @MainActor
 struct MarkdownSelectionTests {
-    private func layout(_ source: String, inset: CGFloat = 0) throws -> NSAttributedString {
+    private func layout(_ source: String) throws -> NSAttributedString {
         let blocks = MarkdownBlocks.parse(source)
         let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
-        let body = NSFont.systemFont(ofSize: 14)
-        return MarkdownSelectionSource(
-            passage: passage, inset: inset, spacing: 2, body: body,
-            title: .boldSystemFont(ofSize: 18), subtitle: .boldSystemFont(ofSize: 16)
-        ).layout()
+        return MarkdownSelectionSource(passage: passage).text()
     }
 
     @Test func issue193ParagraphsAndListItemsCopyInReadingOrder() throws {
@@ -22,23 +18,14 @@ struct MarkdownSelectionTests {
         #expect(MarkdownSelectionView.plainText(fragment) == "st.\n\nSecon")
     }
 
-    @Test func issue193ParagraphSpacingAndTheFirstCornerAreIndependent() throws {
-        let text = try layout("First.\n\nSecond.", inset: 24)
-        let first = try #require(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        let second = try #require(text.attribute(.paragraphStyle, at: 7, effectiveRange: nil) as? NSParagraphStyle)
-        #expect(first.tailIndent == -24)
-        #expect(second.tailIndent == 0)
-        #expect(first.paragraphSpacing == ChatSpace.sm)
-        #expect(first.lineSpacing == 2)
-    }
-
-    @Test func issue193TheNestedMarkerAndWrappedWordsUseTheirOwnIndents() throws {
-        let text = try layout("1. First\n   - A nested item\n2. Last")
-        let marker = (text.string as NSString).range(of: "•")
-        let style = try #require(text.attribute(.paragraphStyle, at: marker.location, effectiveRange: nil) as? NSParagraphStyle)
-        #expect(style.firstLineHeadIndent == MarkdownStyle.indent)
-        #expect(style.headIndent > style.firstLineHeadIndent + MarkdownStyle.markerGap)
-        #expect(style.tabStops.first?.location == style.headIndent)
+    @Test func issue193DirectionAndAlignmentIncludeTheParagraphSeparator() throws {
+        let blocks = MarkdownBlocks.parse("שלום.\n\nבוקר טוב.")
+        let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
+        let text = MarkdownSelectionSource(passage: passage, direction: .rightToLeft).text()
+        let separator = (text.string as NSString).range(of: "\n")
+        let style = try #require(text.attribute(.paragraphStyle, at: separator.location, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.baseWritingDirection == .rightToLeft)
+        #expect(style.alignment == .right)
     }
 
     @Test func issue193QuoteDecorationStaysOutOfTheClipboardAndLinksSurvive() throws {
@@ -62,6 +49,28 @@ struct MarkdownSelectionTests {
         #expect(original.id == streaming.id)
         #expect(original.blocks.dropLast() == streaming.blocks.dropLast())
         #expect(original.blocks.last != streaming.blocks.last)
+    }
+
+    @Test func issue193EveryStreamingPrefixMatchesAFullParse() {
+        let replies = [
+            "**Steps:**  \n1. Do this first.\n2. Now check the output.",
+            "Read [the guide][manual].\n\n[manual]:\n  https://example.com/read\n  \"More details\"",
+            "Here’s a reply, with **bold** words, `code`, emoji 🧭 and café.\n\n- First\n- Second",
+            "A patch follows:\n\n```swift\nlet answer = 42\n```\n\n> A note.",
+            "A table\n\n| Name | Count |\n| --- | ---: |\n| α | 3 |\n\nNext steps.",
+            "שלום, world!\n\nA sentence with a [link](https://example.com) and a final word.",
+        ]
+        for reply in replies {
+            let stream = MarkdownStream()
+            for length in 0 ... reply.count {
+                let prefix = String(reply.prefix(length))
+                #expect(stream.parse(prefix) == MarkdownBlocks.parse(prefix), "Prefix: \(prefix)")
+            }
+        }
+        let stream = MarkdownStream()
+        for prefix in ["**Steps:**  \n1.", "**Steps:**  \n1. Do"] {
+            #expect(stream.parse(prefix) == MarkdownBlocks.parse(prefix))
+        }
     }
 
     @Test func issue193StreamingPreservesTheFullParserOutput() {

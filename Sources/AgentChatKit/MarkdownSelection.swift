@@ -2,17 +2,19 @@
 import AppKit
 import SwiftUI
 
-/// Keep SwiftUI in charge of layout, colour and VoiceOver. AppKit supplies a single selectable range over the
-/// same words. It only lays them out when a reader starts selecting, including while a reply is streaming.
+/// SwiftUI has already shaped the words, chosen a font for each run and wrapped the lines. Use its actual
+/// coordinates for the native selection instead of asking TextKit to guess the same typography a second time.
+struct MarkdownTextLayout: Equatable {
+    let origin: CGPoint
+    let layout: Text.Layout
+}
+
 struct MarkdownSelectionOverlay: NSViewRepresentable {
     let passage: MarkdownPassage
-    let headingFont: Font?
-    let inset: CGFloat
-    @Environment(\.chatTheme) private var theme
-    @Environment(\.font) private var font
-    @Environment(\.fontResolutionContext) private var fonts
-    @Environment(\.lineSpacing) private var spacing
+    let layouts: [MarkdownTextLayout]
     @Environment(\.openURL) private var openURL
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.multilineTextAlignment) private var alignment
 
     func makeNSView(context: Context) -> MarkdownSelectionSurface {
         MarkdownSelectionSurface(frame: .zero)
@@ -20,30 +22,26 @@ struct MarkdownSelectionOverlay: NSViewRepresentable {
 
     func updateNSView(_ view: MarkdownSelectionSurface, context: Context) {
         view.openURL = openURL
-        // Keep the current passage by value. Resolve the environment and build TextKit's attributes only
-        // when a gesture or Select All asks for them. Streaming updates only replace this closure.
-        view.source = { selectionSource() }
-    }
-
-    private func selectionSource() -> MarkdownSelectionSource {
-        let body = font ?? .body
-        let title = headingFont ?? theme.font(.headline)
-        let subtitle = headingFont ?? theme.font(.subheadline).weight(.semibold)
-        return MarkdownSelectionSource(
-            passage: passage, inset: inset, spacing: spacing,
-            body: body.resolve(in: fonts).ctFont as NSFont,
-            title: title.resolve(in: fonts).ctFont as NSFont,
-            subtitle: subtitle.resolve(in: fonts).ctFont as NSFont
-        )
+        view.update(MarkdownSelectionSource(
+            passage: passage, layouts: layouts, direction: direction, alignment: alignment
+        ))
     }
 }
 
-/// A plain view has no text system or intrinsic text size. In particular SwiftUI can resize it as a
-/// response grows without resizing an NSTextView, invalidating its layout or querying its text container.
+/// Keep the plain surface cheap while a message is streaming. The text system is made on first use.
 final class MarkdownSelectionSurface: NSView {
-    var source: (() -> MarkdownSelectionSource)?
+    private(set) var source: MarkdownSelectionSource?
     var openURL: OpenURLAction?
     private(set) var selectionView: MarkdownSelectionView?
+
+    func update(_ source: MarkdownSelectionSource) {
+        self.source = source
+        selectionView?.openURL = openURL
+        selectionView?.refresh(source)
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         let view = makeSelectionView()
@@ -51,9 +49,19 @@ final class MarkdownSelectionSurface: NSView {
         view.mouseDown(with: event)
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? {
+        makeSelectionView().menu(for: event)
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .iBeam)
+        source?.linkRects.forEach { addCursorRect($0, cursor: .pointingHand) }
+    }
+
     func makeSelectionView() -> MarkdownSelectionView {
         if let selectionView { return selectionView }
-        let view = MarkdownSelectionView(frame: bounds)
+        let view = MarkdownSelectionView(usingTextLayoutManager: false)
+        view.frame = bounds
         view.isEditable = false
         view.isSelectable = true
         view.drawsBackground = false
@@ -64,10 +72,9 @@ final class MarkdownSelectionSurface: NSView {
         view.textContainer?.widthTracksTextView = true
         view.textContainer?.heightTracksTextView = false
         view.textContainer?.containerSize = NSSize(width: bounds.width, height: CGFloat.greatestFiniteMagnitude)
-        view.selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor.withAlphaComponent(0.45)]
         view.delegate = view
         view.autoresizingMask = [.width, .height]
-        view.source = { [weak self] in self?.source?() }
+        view.source = { [weak self] in self?.source }
         view.openURL = openURL
         addSubview(view)
         selectionView = view
@@ -75,83 +82,50 @@ final class MarkdownSelectionSurface: NSView {
     }
 }
 
-/// TextKit's geometry mirrors the visible SwiftUI blocks. Paragraph spacing is a layout attribute. The extra
-/// newline between paragraphs and the space after a list marker belong only to the plain-text clipboard.
+/// The text storage is in reading order, independent of the positions of the visible runs. The extra
+/// newline between paragraphs and the space after a marker belong only to the plain-text clipboard.
 struct MarkdownSelectionSource: Equatable {
     let passage: MarkdownPassage
-    let inset: CGFloat
-    let spacing: CGFloat
-    let body: NSFont
-    let title: NSFont
-    let subtitle: NSFont
+    var layouts: [MarkdownTextLayout] = []
+    var direction: LayoutDirection = .leftToRight
+    var alignment: TextAlignment = .leading
 
-    @MainActor func layout() -> NSAttributedString {
+    @MainActor func text() -> NSAttributedString {
         let result = NSMutableAttributedString()
         var afterItem = false
-        for block in passage.blocks {
-            let first = result.length == 0
-            if !first {
-                let sameList = afterItem && block.isListItem
-                let separator = NSAttributedString(
-                    string: "\n", attributes: [.paragraphBreak: !sameList, .font: body]
-                )
-                result.append(separator)
-            }
-            let paragraph = blockText(block, first: first)
-            result.append(paragraph)
-            afterItem = block.isListItem
+        let style = NSMutableParagraphStyle()
+        let rtl = direction == .rightToLeft
+        style.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
+        switch alignment {
+        case .leading: style.alignment = rtl ? .right : .left
+        case .center: style.alignment = .center
+        case .trailing: style.alignment = rtl ? .left : .right
         }
+        for block in passage.blocks {
+            let isItem = block.isListItem
+            if result.length > 0 {
+                result.append(NSAttributedString(string: "\n", attributes: [.paragraphBreak: !(afterItem && isItem)]))
+            }
+            if case .listItem(let marker, _) = block.kind {
+                result.append(NSAttributedString(string: marker))
+                result.append(NSAttributedString(string: "\t", attributes: [.markerGap: true]))
+            }
+            for run in block.content.runs {
+                let words = String(block.content[run.range].characters)
+                let attributes: [NSAttributedString.Key: Any] = run.link.map { [.link: $0] } ?? [:]
+                result.append(NSAttributedString(string: words, attributes: attributes))
+            }
+            afterItem = isItem
+        }
+        result.addAttributes([.paragraphStyle: style, .ligature: 0], range: NSRange(location: 0, length: result.length))
         return result
     }
 
-    @MainActor private func blockText(_ block: MarkdownBlock, first: Bool) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.lineSpacing = spacing
-        style.paragraphSpacing = ChatSpace.sm
-        if first, inset > 0 {
-            style.tailIndent = -inset
+    var linkRects: [CGRect] {
+        guard passage.blocks.contains(where: { $0.content.runs.contains { $0.link != nil } }) else { return [] }
+        return lines.flatMap { line in
+            line.glyphs.compactMap { $0.link ? $0.rect : nil }
         }
-        let words = NSMutableAttributedString()
-        var font = body
-        switch block.kind {
-        case .heading(let level):
-            font = level <= 2 ? title : subtitle
-        case .quote:
-            style.firstLineHeadIndent = MarkdownStyle.quoteInset
-            style.headIndent = MarkdownStyle.quoteInset
-        case .listItem(let marker, let depth):
-            let digits = NSFont.monospacedDigitSystemFont(ofSize: body.pointSize, weight: .regular)
-            let prefix = NSAttributedString(string: marker, attributes: [.font: digits])
-            style.firstLineHeadIndent = CGFloat(depth - 1) * MarkdownStyle.indent
-            style.headIndent = style.firstLineHeadIndent + prefix.size().width + MarkdownStyle.markerGap
-            style.tabStops = [NSTextTab(textAlignment: .left, location: style.headIndent)]
-            words.append(prefix)
-            words.append(NSAttributedString(string: "\t", attributes: [.markerGap: true, .font: body]))
-        default:
-            break
-        }
-        for run in block.content.runs {
-            let string = String(block.content[run.range].characters)
-            var attributes: [NSAttributedString.Key: Any] = [.font: inlineFont(font, intent: run.inlinePresentationIntent)]
-            if let url = run.link {
-                attributes[.link] = url
-            }
-            words.append(NSAttributedString(string: string, attributes: attributes))
-        }
-        words.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: words.length))
-        return words
-    }
-
-    @MainActor private func inlineFont(_ font: NSFont, intent: InlinePresentationIntent?) -> NSFont {
-        guard let intent else { return font }
-        var resolved = intent.contains(.code) ? NSFont.monospacedSystemFont(ofSize: font.pointSize, weight: .regular) : font
-        if intent.contains(.stronglyEmphasized) {
-            resolved = NSFontManager.shared.convert(resolved, toHaveTrait: .boldFontMask)
-        }
-        if intent.contains(.emphasized) {
-            resolved = NSFontManager.shared.convert(resolved, toHaveTrait: .italicFontMask)
-        }
-        return resolved
     }
 }
 
@@ -170,11 +144,18 @@ private extension NSAttributedString.Key {
 final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
     var openURL: OpenURLAction?
     var source: (() -> MarkdownSelectionSource?)?
-    private var laidOut: MarkdownSelectionSource?
+    private(set) var laidOut: MarkdownSelectionSource?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         prepareSelection()
         super.mouseDown(with: event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        prepareSelection()
+        return super.menu(for: event)
     }
 
     override func selectAll(_ sender: Any?) {
@@ -182,13 +163,45 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
         super.selectAll(sender)
     }
 
-    private func prepareSelection() {
-        guard let source = source?(), source != laidOut, let storage = textStorage else { return }
+    override func cancelOperation(_ sender: Any?) {
+        nextResponder?.tryToPerform(#selector(cancelOperation(_:)), with: sender)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        setSelectedRange(NSRange(location: selectedRange().location, length: 0))
+        return true
+    }
+
+    func refresh(_ source: MarkdownSelectionSource) {
+        guard let old = laidOut, old != source, let storage = textStorage else { return }
         let selection = selectedRange()
-        storage.setAttributedString(source.layout())
-        if NSMaxRange(selection) <= storage.length {
-            setSelectedRange(selection)
+        let previous = storage.string
+        if selection.length == 0 {
+            storage.setAttributedString(NSAttributedString())
+            laidOut = nil
+            return
         }
+        install(source)
+        if string.utf8.starts(with: previous.utf8) {
+            setSelectedRange(selection)
+        } else {
+            setSelectedRange(NSRange(location: 0, length: 0))
+        }
+    }
+
+    private func prepareSelection() {
+        guard let source = source?(), source != laidOut else { return }
+        if laidOut == nil { install(source) } else { refresh(source) }
+    }
+
+    private func install(_ source: MarkdownSelectionSource) {
+        guard let storage = textStorage, let manager = layoutManager else { return }
+        let lines = source.lines
+        if !lines.isEmpty {
+            manager.typesetter = MarkdownTypesetter(lines: lines)
+        }
+        storage.setAttributedString(source.text())
         laidOut = source
     }
 
@@ -199,13 +212,14 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
         layoutManager.drawBackground(forGlyphRange: range, at: textContainerOrigin)
     }
 
-    override func copy(_ sender: Any?) {
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+
+    override func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         let range = selectedRange()
-        guard range.length > 0, let storage = textStorage else { return }
+        guard range.length > 0, let storage = textStorage, types.contains(.string) else { return false }
         let text = storage.attributedSubstring(from: range)
-        let board = NSPasteboard.general
         board.clearContents()
-        board.setString(Self.plainText(text), forType: .string)
+        return board.setString(Self.plainText(text), forType: .string)
     }
 
     static func plainText(_ text: NSAttributedString) -> String {

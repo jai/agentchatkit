@@ -63,9 +63,8 @@ struct MarkdownSelectionIntegrationTests {
     @Test func issue193SelectAllIncludesTheFirstBlockWithAReservedCorner() throws {
         let blocks = MarkdownBlocks.parse("A first paragraph.\n\nA second paragraph.")
         let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
-        let font = NSFont.systemFont(ofSize: 14)
         let view = MarkdownSelectionView(frame: NSRect(x: 0, y: 0, width: 240, height: 100))
-        view.source = { MarkdownSelectionSource(passage: passage, inset: 40, spacing: 0, body: font, title: font, subtitle: font) }
+        view.source = { MarkdownSelectionSource(passage: passage) }
         view.selectAll(nil)
         let selection = view.selectedRange()
         let selected = try #require(view.textStorage?.attributedSubstring(from: selection))
@@ -73,12 +72,13 @@ struct MarkdownSelectionIntegrationTests {
     }
 
     @Test func issue193StreamingDoesNotReplaceTheReadersSelection() throws {
-        let font = NSFont.systemFont(ofSize: 14)
         let view = MarkdownSelectionView(frame: NSRect(x: 0, y: 0, width: 240, height: 100))
         func update(_ text: String) throws {
             let blocks = MarkdownBlocks.parse(text)
             let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
-            view.source = { MarkdownSelectionSource(passage: passage, inset: 0, spacing: 0, body: font, title: font, subtitle: font) }
+            let source = MarkdownSelectionSource(passage: passage)
+            view.source = { source }
+            view.refresh(source)
         }
         try update("First paragraph.\n\nA second")
         view.selectAll(nil)
@@ -92,19 +92,12 @@ struct MarkdownSelectionIntegrationTests {
     @Test func issue193StreamingDefersTextKitLayoutUntilSelectionStarts() throws {
         let blocks = MarkdownBlocks.parse(description)
         let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
-        let font = NSFont.systemFont(ofSize: 14)
         let surface = MarkdownSelectionSurface(frame: NSRect(x: 0, y: 0, width: 380, height: 500))
-        var layouts = 0
-        surface.source = {
-            layouts += 1
-            return MarkdownSelectionSource(passage: passage, inset: 0, spacing: 0, body: font, title: font, subtitle: font)
-        }
-        #expect(layouts == 0)
+        surface.update(MarkdownSelectionSource(passage: passage))
         #expect(surface.selectionView == nil)
         let view = surface.makeSelectionView()
         #expect(view.textStorage?.length == 0)
         view.selectAll(nil)
-        #expect(layouts == 1)
         #expect(view.string.contains("Paragraph 300"))
         #expect(view.selectedRange().length == view.textStorage?.length)
     }

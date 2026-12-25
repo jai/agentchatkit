@@ -273,6 +273,20 @@ final class AdoptionUITests: FixtureUITestCase {
         XCTAssertEqual(copied, "The first paragraph has bold words.\n\nA second paragraph has code.\n\n• One item\n• Another item")
     }
 
+    func testIssue193DragFromTheMiddleOfBlockTwoToTheMiddleOfBlockFour() {
+        launch("markdown-partial")
+        let first = words("begin begin")
+        let last = words("finish finish")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        let start = first.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.5))
+        let end = last.coordinate(withNormalizedOffset: CGVector(dx: 0.47, dy: 0.5))
+        start.click(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        NSPasteboard.general.clearContents()
+        app.typeKey("c", modifierFlags: .command)
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "begin\n\nA paragraph with bold, code and 🧭.\n\nfinish")
+    }
+
     func testIssue193OpenAndDragInThreeHundredParagraphs() {
         let start = Date.now
         launch("markdown-description")
