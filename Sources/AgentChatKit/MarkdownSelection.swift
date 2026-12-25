@@ -85,6 +85,9 @@ final class MarkdownSelectionSurface: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let view = makeSelectionView()
+        if let previous = window?.firstResponder as? MarkdownSelectionView, previous !== view {
+            previous.setSelectedRange(NSRange(location: previous.selectedRange().location, length: 0))
+        }
         window?.makeFirstResponder(view)
         view.mouseDown(with: event)
     }
@@ -212,12 +215,6 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
         } else {
             super.keyDown(with: event)
         }
-    }
-
-    override func resignFirstResponder() -> Bool {
-        guard super.resignFirstResponder() else { return false }
-        setSelectedRange(NSRange(location: selectedRange().location, length: 0))
-        return true
     }
 
     func refresh(_ source: MarkdownSelectionSource) {
