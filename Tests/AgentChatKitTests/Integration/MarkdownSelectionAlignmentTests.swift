@@ -33,6 +33,15 @@ struct MarkdownSelectionAlignmentTests {
         .frame(width: 320, alignment: .leading))
         host.frame.size = host.fittingSize
         host.layoutSubtreeIfNeeded()
+        let window = NSWindow(
+            contentRect: NSRect(origin: CGPoint(x: -3000, y: -3000), size: host.bounds.size),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.orderFront(nil)
+        host.layoutSubtreeIfNeeded()
         let surface = try #require(findSurface(in: host))
         let view = surface.makeSelectionView()
         view.selectAll(nil)
@@ -46,6 +55,19 @@ struct MarkdownSelectionAlignmentTests {
         #expect(start == expected.location)
         #expect(end == NSMaxRange(expected))
         #expect(surface.source?.linkRects.isEmpty == true)
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        func event(_ type: NSEvent.EventType, _ line: MarkdownLine, _ fraction: CGFloat) throws -> NSEvent {
+            let point = CGPoint(x: line.rect.minX + line.rect.width * fraction, y: line.rect.midY)
+            return try #require(NSEvent.mouseEvent(
+                with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+        }
+        window.postEvent(try event(.leftMouseUp, last, 0.47), atStart: true)
+        window.postEvent(try event(.leftMouseDragged, last, 0.47), atStart: true)
+        surface.mouseDown(with: try event(.leftMouseDown, first, 0.53))
+        print("Issue193 drag bounds=\(surface.bounds) view=\(view.bounds) selection=\(view.selectedRange()) expected=\(expected)")
+        #expect(view.selectedRange() == expected)
     }
 
     @Test func issue193TextKitLinesFollowTheVisibleSwiftUIWords() throws {
