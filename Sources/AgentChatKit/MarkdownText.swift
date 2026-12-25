@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Markdown drawn as GitHub draws it: paragraphs, headings, nested bullet, numbered and task lists, fenced code and
 /// tables that scroll sideways when wide, quotes, rules, images and `<details>` sections that open in place, with bold,
-/// italic, strikethrough, `code` and links inside them. The one renderer for descriptions, comments and chat; each block
-/// is selectable text in the font around it.
+/// italic, strikethrough, `code` and links inside them. On macOS adjacent prose shares a selection while retaining
+/// the same SwiftUI layout and accessibility as the other platforms.
 public struct MarkdownText: View {
     public let blocks: [MarkdownBlock]
     /// For small text, whose headings would otherwise tower over it.
@@ -41,20 +41,94 @@ public struct MarkdownText: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: ChatSpace.sm) {
-            ForEach(blocks) { block in
-                MarkdownBlockView(block: block, context: context)
-                    .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .selectable(isSelectable)
+        MarkdownBody(blocks: blocks, context: context, firstBlockInset: firstBlockInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .selectable(isSelectable)
     }
 
     private var context: MarkdownBlockView.Context {
-        .init(headingFont: headingFont, checkboxes: checkboxes, onCheckbox: onCheckbox, folds: folds)
+        .init(
+            headingFont: headingFont, checkboxes: checkboxes, onCheckbox: onCheckbox, folds: folds,
+            isSelectable: isSelectable
+        )
     }
 }
+
+/// Keep the same block views, including their own heading traits and list layout, whether or not selection is on.
+private struct MarkdownBody: View {
+    let blocks: [MarkdownBlock]
+    let context: MarkdownBlockView.Context
+    let firstBlockInset: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ChatSpace.sm) {
+            #if os(macOS)
+            ForEach(MarkdownPassage.group(blocks, hasActions: context.onCheckbox != nil)) { passage in
+                if passage.blocks.count > 1 {
+                    VStack(alignment: .leading, spacing: ChatSpace.sm) {
+                        ForEach(passage.blocks) { block in
+                            single(block)
+                        }
+                    }
+                    .textSelection(.disabled)
+                    .overlay(alignment: .topLeading) {
+                        if context.isSelectable {
+                            MarkdownSelectionOverlay(
+                                passage: passage, headingFont: context.headingFont,
+                                inset: passage.id == blocks.first?.id ? firstBlockInset : 0
+                            )
+                            .accessibilityHidden(true)
+                        }
+                    }
+                } else if let block = passage.blocks.first {
+                    single(block)
+                }
+            }
+            #else
+            ForEach(blocks) { block in
+                single(block)
+            }
+            #endif
+        }
+    }
+
+    private func single(_ block: MarkdownBlock) -> some View {
+        MarkdownBlockView(block: block, context: context)
+            .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
+    }
+}
+
+#if os(macOS)
+/// Only independently interactive blocks break a passage. The first paragraph's reserved corner is a
+/// margin on that paragraph, so it can still participate in a drag into the rest of the message.
+struct MarkdownPassage: Identifiable, Equatable {
+    let id: Int
+    private(set) var blocks: [MarkdownBlock]
+
+    static func group(_ blocks: [MarkdownBlock], hasActions: Bool) -> [Self] {
+        var passages: [Self] = []
+        var joining = false
+        for block in blocks {
+            let prose: Bool
+            switch block.kind {
+            case .paragraph, .heading, .quote:
+                prose = true
+            case .listItem:
+                prose = !hasActions || MarkdownBlockView.checkedState(block) == nil
+            default:
+                prose = false
+            }
+            if joining, prose, let last = passages.indices.last {
+                passages[last].blocks.append(block)
+            } else {
+                passages.append(Self(id: block.id, blocks: [block]))
+            }
+            joining = prose
+        }
+        return passages
+    }
+}
+#endif
 
 /// One block of `MarkdownText`, and the blocks inside it.
 private struct MarkdownBlockView: View {
@@ -64,13 +138,14 @@ private struct MarkdownBlockView: View {
         let checkboxes: [Int: Int]
         let onCheckbox: ((Int, Bool) -> Void)?
         let folds: FoldSet
+        let isSelectable: Bool
     }
 
     let block: MarkdownBlock
     let context: Context
 
     /// `PRMarkdown.clean` draws a task as one of these. Nil for an ordinary list item.
-    static func checkedState(_ block: MarkdownBlock) -> Bool? {
+    nonisolated static func checkedState(_ block: MarkdownBlock) -> Bool? {
         switch block.content.characters.first {
         case "☐": false
         case "☑︎": true
@@ -165,11 +240,9 @@ private struct MarkdownBlockView: View {
             .accessibilityValue(isOpen ? "open" : "closed")
             .accessibilityIdentifier(id)
             if isOpen {
-                VStack(alignment: .leading, spacing: ChatSpace.sm) {
-                    ForEach(inner) { MarkdownBlockView(block: $0, context: context) }
-                }
-                .padding(.leading, MarkdownStyle.indent)
-                .transition(.opacity)
+                MarkdownBody(blocks: inner, context: context, firstBlockInset: 0)
+                    .padding(.leading, MarkdownStyle.indent)
+                    .transition(.opacity)
             }
         }
     }

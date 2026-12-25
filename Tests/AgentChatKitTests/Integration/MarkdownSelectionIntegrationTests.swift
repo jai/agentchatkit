@@ -1,6 +1,6 @@
 #if os(macOS)
-import AppKit
 @testable import AgentChatKit
+import AppKit
 import SwiftUI
 import Testing
 
@@ -58,6 +58,35 @@ struct MarkdownSelectionIntegrationTests {
     @Test func issue193StreamingWithSelectionEnabled() throws {
         let token = try median(description, streaming: true)
         print("Issue193 median ms per token with 300 paragraphs=\(token)")
+    }
+
+    @Test func issue193SelectAllIncludesTheFirstBlockWithAReservedCorner() throws {
+        let blocks = MarkdownBlocks.parse("A first paragraph.\n\nA second paragraph.")
+        let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
+        let font = NSFont.systemFont(ofSize: 14)
+        let view = MarkdownSelectionView(frame: NSRect(x: 0, y: 0, width: 240, height: 100))
+        view.source = MarkdownSelectionSource(passage: passage, inset: 40, spacing: 0, body: font, title: font, subtitle: font)
+        view.selectAll(nil)
+        let selection = view.selectedRange()
+        let selected = try #require(view.textStorage?.attributedSubstring(from: selection))
+        #expect(MarkdownSelectionView.plainText(selected) == "A first paragraph.\n\nA second paragraph.")
+    }
+
+    @Test func issue193StreamingDoesNotReplaceTheReadersSelection() throws {
+        let font = NSFont.systemFont(ofSize: 14)
+        let view = MarkdownSelectionView(frame: NSRect(x: 0, y: 0, width: 240, height: 100))
+        func update(_ text: String) throws {
+            let blocks = MarkdownBlocks.parse(text)
+            let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
+            view.source = MarkdownSelectionSource(passage: passage, inset: 0, spacing: 0, body: font, title: font, subtitle: font)
+        }
+        try update("First paragraph.\n\nA second")
+        view.selectAll(nil)
+        let selection = view.selectedRange()
+        try update("First paragraph.\n\nA second paragraph.")
+        #expect(view.selectedRange() == selection)
+        view.selectAll(nil)
+        #expect(view.selectedRange().length > selection.length)
     }
 }
 #endif
