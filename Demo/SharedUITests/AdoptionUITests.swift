@@ -255,6 +255,44 @@ final class AdoptionUITests: FixtureUITestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
+    func testIssue193MarkdownSelectionCrossesParagraphsAndListItems() {
+        launch("markdown-selection")
+        let first = words("The first paragraph")
+        let last = app.staticTexts.matching(
+            NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", "Another item", "Another item")
+        ).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        // SwiftUI exposes a selectable Text and its enclosing text with different frames but the same words.
+        let shared = first.label.contains("Another item") || (first.value as? String)?.contains("Another item") == true
+        let start = first.coordinate(withNormalizedOffset: CGVector(dx: 0.001, dy: shared ? 0.08 : 0.5))
+        let end = (shared ? first : last).coordinate(withNormalizedOffset: CGVector(dx: 0.999, dy: shared ? 0.92 : 0.5))
+        start.click(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        NSPasteboard.general.clearContents()
+        app.typeKey("c", modifierFlags: .command)
+        let copied = NSPasteboard.general.string(forType: .string) ?? ""
+        XCTAssertEqual(copied, "The first paragraph has bold words.\n\nA second paragraph has code.\n\n• One item\n• Another item")
+    }
+
+    func testIssue193OpenAndDragInThreeHundredParagraphs() {
+        let start = Date.now
+        launch("markdown-description")
+        let viewport = element("markdown-description")
+        XCTAssertTrue(viewport.waitForExistence(timeout: 10))
+        let first = words("Paragraph 1 has")
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        let opened = Date.now
+        let from = first.coordinate(withNormalizedOffset: CGVector(dx: 0.001, dy: 0.5))
+        let to = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.4))
+        from.click(forDuration: 0.1, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0.1)
+        NSPasteboard.general.clearContents()
+        app.typeKey("c", modifierFlags: .command)
+        let copied = NSPasteboard.general.string(forType: .string) ?? ""
+        let finished = Date.now
+        print("Issue193 UI open=\(opened.timeIntervalSince(start))s drag-copy=\(finished.timeIntervalSince(opened))s")
+        XCTAssertTrue(copied.contains("Paragraph 1"), copied)
+        XCTAssertTrue(copied.contains("Paragraph 2"), copied)
+    }
+
     /// After Select Text, the words select and copy: a double click picks a word, and Command-A then Command-C copies
     /// the reply from its start (jai/agentchatkit#21). Read back from the pasteboard.
     func testSelectTextLetsTheWordsSelectAndCopy() {

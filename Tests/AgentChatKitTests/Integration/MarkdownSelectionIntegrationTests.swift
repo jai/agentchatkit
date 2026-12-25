@@ -1,0 +1,63 @@
+#if os(macOS)
+import AppKit
+@testable import AgentChatKit
+import SwiftUI
+import Testing
+
+/// Same description, list and stream on the main-code and candidate runners. Measure the host's layout,
+/// without XCTest launch time, after one warm-up. Report the median of five independent opens.
+@MainActor
+@Suite(.serialized)
+struct MarkdownSelectionIntegrationTests {
+    private let description = (1...300).map { "Paragraph \($0) has **bold** words." }.joined(separator: "\n\n")
+    private let list = (1...300).map { "\($0). A long list item with **bold** words and enough text to wrap in the column." }
+        .joined(separator: "\n")
+
+    private func render(_ source: String) -> AnyView {
+        AnyView(MarkdownText(source, isSelectable: true).font(.system(size: 14)).frame(width: 380))
+    }
+
+    private func measure(_ source: String, streaming: Bool) throws -> Double {
+        let window = NSWindow(
+            contentRect: NSRect(x: -3000, y: -3000, width: 380, height: 500),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let start = Date.now
+        let host = NSHostingView(rootView: render(source))
+        window.contentView = host
+        window.orderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
+        let height = host.fittingSize.height
+        #expect(height > 500)
+        guard streaming else { return Date.now.timeIntervalSince(start) * 1000 }
+        let stream = Date.now
+        for count in 1...20 {
+            host.rootView = render(source + String(repeating: " word", count: count))
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+        }
+        #expect(host.fittingSize.height >= height)
+        return Date.now.timeIntervalSince(stream) * 1000 / 20
+    }
+
+    private func median(_ source: String, streaming: Bool = false) throws -> Double {
+        _ = try measure(source, streaming: streaming)
+        let times = try (1...5).map { _ in try measure(source, streaming: streaming) }
+        return times.sorted()[2]
+    }
+
+    @Test func issue193OpenThreeHundredParagraphsAndListItems() throws {
+        let paragraphs = try median(description)
+        let items = try median(list)
+        print("Issue193 median ms to open 300 paragraphs=\(paragraphs) list=\(items)")
+    }
+
+    @Test func issue193StreamingWithSelectionEnabled() throws {
+        let token = try median(description, streaming: true)
+        print("Issue193 median ms per token with 300 paragraphs=\(token)")
+    }
+}
+#endif

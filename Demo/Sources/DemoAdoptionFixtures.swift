@@ -23,6 +23,25 @@ struct DemoAdoptionFixtures: View {
             case "screenshots-local": DemoScreenshotsScreen(sharesViewer: false)
             case "screenshots-conversation": DemoScreenshotConversation()
             case "message-content": DemoMessageContent()
+            #if os(macOS)
+            case "markdown-description":
+                ScrollView {
+                    MarkdownText((1...300).map { "Paragraph \($0) has **bold** words." }.joined(separator: "\n\n"))
+                        .frame(width: 380)
+                }
+                .frame(width: 380, height: 320)
+                .accessibilityIdentifier("markdown-description")
+            #endif
+            case "markdown-selection":
+                MarkdownText("""
+                The first paragraph has **bold** words.
+
+                A second paragraph has `code`.
+
+                - One item
+                - Another item
+                """)
+                .padding()
             case "reply-summary": DemoReplySummary(isOn: true)
             case "reply-summary-off": DemoReplySummary(isOn: false)
             case "composer-paste": DemoComposerPaste()
