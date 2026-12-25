@@ -77,11 +77,13 @@ private struct MarkdownBody: View {
                         single(block)
                     }
                 }
-            } else if blocks.allSatisfy({ $0.kind == .paragraph }) {
-                // A stream of ordinary paragraphs needs no per-row theme lookup or switch on block kind.
-                ForEach(blocks) { block in
-                    Text(block.content)
-                        .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
+            } else if blocks.count > 1, blocks.allSatisfy({ $0.kind == .paragraph }) {
+                // Keep the finished paragraphs in one stable view as the last paragraph grows. This
+                // avoids invalidating their native SwiftUI text layouts on each update.
+                MarkdownParagraphs(blocks: blocks.dropLast(), inset: firstBlockInset)
+                    .equatable()
+                if let last = blocks.last {
+                    Text(last.content)
                 }
             } else {
                 ForEach(blocks) { single($0) }
@@ -111,6 +113,24 @@ private struct MarkdownBody: View {
 }
 
 #if os(macOS)
+private struct MarkdownParagraphs: View, Equatable {
+    let blocks: ArraySlice<MarkdownBlock>
+    let inset: CGFloat
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.inset == rhs.inset && lhs.blocks == rhs.blocks
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ChatSpace.sm) {
+            ForEach(blocks) { block in
+                Text(block.content)
+                    .padding(.trailing, block.id == blocks.first?.id ? inset : 0)
+            }
+        }
+    }
+}
+
 /// A reply can grow for a long time with no pointer over it. Avoid involving an AppKit view in its
 /// layout until the reader enters the passage. Keep it across drags outside the passage and keyboard use.
 private struct MarkdownPassageView: View {
