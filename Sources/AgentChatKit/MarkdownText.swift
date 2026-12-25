@@ -187,6 +187,12 @@ private struct MarkdownBlockView: View {
         case .heading(let level):
             Text(block.content)
                 .font(context.headingFont ?? (level <= 2 ? theme.font(.headline) : theme.font(.subheadline).weight(.semibold)))
+                #if os(macOS)
+                // A selectable Text exposes a pair of AXStaticText elements. Keep one heading in the rotor
+                // while the shared selection layer handles the pointer.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(block.content))
+                #endif
                 .accessibilityAddTraits(.isHeader)
         case .listItem(let marker, let depth):
             listItem(marker: marker)
