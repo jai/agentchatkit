@@ -66,8 +66,12 @@ private struct MarkdownBody: View {
             ForEach(MarkdownPassage.group(blocks, hasActions: context.onCheckbox != nil)) { passage in
                 if passage.blocks.count > 1 {
                     VStack(alignment: .leading, spacing: ChatSpace.sm) {
-                        ForEach(passage.blocks) { block in
-                            single(block)
+                        ForEach(passage.sections) { section in
+                            MarkdownSection(
+                                section: section, context: context,
+                                inset: section.id == blocks.first?.id ? firstBlockInset : 0
+                            )
+                            .equatable()
                         }
                     }
                     .textSelection(.disabled)
@@ -92,34 +96,31 @@ private struct MarkdownBody: View {
         }
     }
 
-    @ViewBuilder private func single(_ block: MarkdownBlock) -> some View {
-        #if os(macOS)
-        if block.kind == .paragraph {
-            MarkdownParagraph(words: block.content)
-                .equatable()
-                .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
-        } else {
-            MarkdownBlockView(block: block, context: context)
-                .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
-        }
-        #else
+    private func single(_ block: MarkdownBlock) -> some View {
         MarkdownBlockView(block: block, context: context)
             .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
-        #endif
     }
 }
 
 #if os(macOS)
-/// A stream changes the last paragraph. Let SwiftUI keep the unchanged paragraphs' text layouts.
-private struct MarkdownParagraph: View, Equatable {
-    let words: AttributedString
+/// SwiftUI otherwise revisits every block of a growing reply on each token. Give it stable groups of
+/// prose so only the group containing a change needs to be laid out again. Controls have their own views.
+private struct MarkdownSection: View, Equatable {
+    let section: MarkdownPassage.Section
+    let context: MarkdownBlockView.Context
+    let inset: CGFloat
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.words == rhs.words
+        lhs.section == rhs.section && lhs.inset == rhs.inset && lhs.context.headingFont == rhs.context.headingFont
     }
 
     var body: some View {
-        Text(words)
+        VStack(alignment: .leading, spacing: ChatSpace.sm) {
+            ForEach(section.blocks) { block in
+                MarkdownBlockView(block: block, context: context)
+                    .padding(.trailing, block.id == section.id ? inset : 0)
+            }
+        }
     }
 }
 
@@ -128,6 +129,18 @@ private struct MarkdownParagraph: View, Equatable {
 struct MarkdownPassage: Identifiable, Equatable {
     let id: Int
     private(set) var blocks: [MarkdownBlock]
+
+    struct Section: Identifiable, Equatable {
+        let id: Int
+        let blocks: ArraySlice<MarkdownBlock>
+    }
+
+    var sections: [Section] {
+        let groupSize = 32
+        return stride(from: 0, to: blocks.count, by: groupSize).map { start in
+            Section(id: blocks[start].id, blocks: blocks[start..<min(start + groupSize, blocks.count)])
+        }
+    }
 
     static func group(_ blocks: [MarkdownBlock], hasActions: Bool) -> [Self] {
         var passages: [Self] = []
