@@ -104,7 +104,6 @@ final class MarkdownSelectionSurface: NSView {
     func makeSelectionView() -> MarkdownSelectionView {
         if let selectionView { return selectionView }
         let view = MarkdownSelectionView(usingTextLayoutManager: false)
-        view.frame = bounds
         view.isEditable = false
         view.isSelectable = true
         view.drawsBackground = false
@@ -113,8 +112,10 @@ final class MarkdownSelectionSurface: NSView {
         view.textContainerInset = .zero
         view.textContainer?.lineFragmentPadding = 0
         view.textContainer?.widthTracksTextView = true
-        view.textContainer?.heightTracksTextView = false
-        view.textContainer?.containerSize = NSSize(width: bounds.width, height: CGFloat.greatestFiniteMagnitude)
+        view.textContainer?.heightTracksTextView = true
+        // NSTextView otherwise fits its initial empty storage to a single line, even when the
+        // containing passage is hundreds of lines tall. Size it after configuring the text container.
+        view.frame = bounds
         view.delegate = view
         view.autoresizingMask = [.width, .height]
         view.source = { [weak self] in self?.source }
@@ -122,6 +123,7 @@ final class MarkdownSelectionSurface: NSView {
         view.highlight = highlight
         highlight?.selection = view
         addSubview(view)
+        view.frame = bounds
         selectionView = view
         return view
     }
@@ -246,6 +248,8 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
             manager.typesetter = MarkdownTypesetter(lines: lines)
         }
         storage.setAttributedString(source.text())
+        if let superview { frame = superview.bounds }
+        if let textContainer { manager.ensureLayout(for: textContainer) }
         laidOut = source
     }
 

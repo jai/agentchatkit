@@ -40,11 +40,12 @@ struct MarkdownSelectionAlignmentTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentView = host
-        window.orderFront(nil)
         host.layoutSubtreeIfNeeded()
         let surface = try #require(findSurface(in: host))
         let view = surface.makeSelectionView()
+        #expect(view.bounds == surface.bounds)
         view.selectAll(nil)
+        #expect(view.bounds == surface.bounds)
         let lines = try #require(surface.source?.lines)
         #expect(lines.count == 4)
         let first = try #require(lines.dropFirst().first)
@@ -68,6 +69,7 @@ struct MarkdownSelectionAlignmentTests {
         surface.mouseDown(with: try event(.leftMouseDown, first, 0.53))
         print("Issue193 drag bounds=\(surface.bounds) view=\(view.bounds) selection=\(view.selectedRange()) expected=\(expected)")
         #expect(view.selectedRange() == expected)
+        #expect(view.bounds == surface.bounds)
     }
 
     @Test func issue193TextKitLinesFollowTheVisibleSwiftUIWords() throws {
