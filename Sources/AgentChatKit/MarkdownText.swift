@@ -143,7 +143,7 @@ struct MarkdownBody: View {
         // A link definition can end in the same letters as visible text. A bare "1." after
         // a hard break becomes a list marker as soon as the next token adds a space.
         let line = previous.reversed().prefix { !$0.isNewline }
-        guard !line.contains("]"), line.contains(where: \.isLetter) else { return false }
+        guard !line.contains("]"), line.contains(where: \.isLetter), !previous.contains("]:") else { return false }
         let words = AttributedString(String(decoding: added, as: UTF8.self), attributes: run.attributes)
         blocks[blocks.count - 1].content.append(words)
         return true
@@ -179,6 +179,7 @@ private struct MarkdownPassageView: View {
     let context: MarkdownBlockView.Context
     let inset: CGFloat
     let active: Bool
+    @State private var highlight = MarkdownHighlight()
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatSpace.sm) {
@@ -194,11 +195,20 @@ private struct MarkdownPassageView: View {
             }
         }
         .selectable(context.isSelectable && !active)
+        .background {
+            if active {
+                MarkdownHighlightLayer(highlight: highlight)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
             if active {
                 GeometryReader { proxy in
                     MarkdownSelectionOverlay(
-                        passage: passage, layouts: layouts.map { MarkdownTextLayout(origin: proxy[$0.origin], layout: $0.layout) }
+                        passage: passage,
+                        layouts: layouts.map { MarkdownTextLayout(origin: proxy[$0.origin], layout: $0.layout) },
+                        highlight: highlight
                     )
                     .accessibilityHidden(true)
                 }

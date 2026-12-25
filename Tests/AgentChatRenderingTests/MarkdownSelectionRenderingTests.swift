@@ -22,16 +22,60 @@ struct MarkdownSelectionRenderingTests {
         let host = NSHostingView(rootView: view.font(.system(size: 14)).frame(width: 220, alignment: .leading))
         host.frame.size = host.fittingSize
         host.layoutSubtreeIfNeeded()
+        return try snapshot(host)
+    }
+
+    private func snapshot(_ host: NSView) throws -> NSBitmapImageRep {
         let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: bitmap)
         return bitmap
     }
 
-    @Test func issue193EnablingSelectionDoesNotMoveOrRedrawTheWords() throws {
-        let before = try render(MarkdownText(sample, firstBlockInset: 30, isSelectable: false))
-        let after = try render(MarkdownText(sample, firstBlockInset: 30, isSelectable: true))
-        #expect(before.size == after.size)
-        #expect(before.representation(using: .png, properties: [:]) == after.representation(using: .png, properties: [:]))
+    @Test func issue193HoverAndTheFirstClickKeepTheImageAndTextInPlace() throws {
+        let image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+        let fixture = sample + "\n\n![Picture](data:image/png;base64,\(image))"
+        let blocks = MarkdownBlocks.parse(fixture)
+        #expect(blocks.contains { block in
+            if case .image = block.kind { return true }
+            return false
+        })
+        let context = MarkdownBlockView.Context(
+            headingFont: .headline, checkboxes: [:], onCheckbox: nil, folds: FoldSet(), isSelectable: true
+        )
+        let normal = MarkdownBody(blocks: blocks, context: context, firstBlockInset: 30)
+        let hovered = MarkdownBody(blocks: blocks, context: context, firstBlockInset: 30, hasPointer: true)
+        let before = try render(normal)
+        let host = NSHostingView(rootView: hovered.font(.system(size: 14)).frame(width: 220, alignment: .leading))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        let surface = try #require(selectionSurface(in: host))
+        let afterHover = try snapshot(host)
+        let window = NSWindow(
+            contentRect: NSRect(origin: CGPoint(x: -3000, y: -3000), size: host.frame.size),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        let point = surface.convert(CGPoint(x: 12, y: 10), to: nil)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+        }
+        window.postEvent(try event(.leftMouseUp), atStart: true)
+        surface.mouseDown(with: try event(.leftMouseDown))
+        #expect(surface.selectionView?.selectedRange().length == 0)
+        let afterClick = try snapshot(host)
+        let expected = before.representation(using: .png, properties: [:])
+        #expect(expected == afterHover.representation(using: .png, properties: [:]))
+        #expect(expected == afterClick.representation(using: .png, properties: [:]))
+    }
+
+    private func selectionSurface(in view: NSView) -> MarkdownSelectionSurface? {
+        if let surface = view as? MarkdownSelectionSurface { return surface }
+        return view.subviews.lazy.compactMap { self.selectionSurface(in: $0) }.first
     }
 
     /// The original block layout, including the single measurement of the list words and the quote's full-height bar.

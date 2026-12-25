@@ -83,6 +83,7 @@ struct MarkdownSelectionTests {
             "A [link](https://example.com)", "A [link](https://example.com) next",
             "A [reference][a]", "A [reference][a]\n\n[a]: https://example.com",
             "The end.\n\n[a]: https://example.com/end.", "The end.\n\n[a]: https://example.com/end. next",
+            "end.\n\n[a]:\n  https://example.com/end.", "end.\n\n[a]:\n  https://example.com/end. next",
             "Line\n\n- One", "Line\n\n- One more", "A quote\n\n> Hello", "A quote\n\n> Hello again",
             "An unfinished *phrase", "An unfinished *phrase here", "An unfinished *phrase here*",
             "Trailing space ", "Trailing space more", "An emoji 👋", "An emoji 👋 hello", "",

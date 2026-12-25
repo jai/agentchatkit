@@ -12,6 +12,7 @@ struct MarkdownTextLayout: Equatable {
 struct MarkdownSelectionOverlay: NSViewRepresentable {
     let passage: MarkdownPassage
     let layouts: [MarkdownTextLayout]
+    let highlight: MarkdownHighlight
     @Environment(\.openURL) private var openURL
     @Environment(\.layoutDirection) private var direction
     @Environment(\.multilineTextAlignment) private var alignment
@@ -22,9 +23,47 @@ struct MarkdownSelectionOverlay: NSViewRepresentable {
 
     func updateNSView(_ view: MarkdownSelectionSurface, context: Context) {
         view.openURL = openURL
+        view.highlight = highlight
         view.update(MarkdownSelectionSource(
             passage: passage, layouts: layouts, direction: direction, alignment: alignment
         ))
+    }
+}
+
+/// A separate background avoids tinting the visible glyphs, quote bars and links. AppKit can
+/// repaint the selection without invalidating the SwiftUI text layout on every drag event.
+@MainActor final class MarkdownHighlight {
+    weak var view: MarkdownHighlightView?
+    weak var selection: MarkdownSelectionView?
+}
+
+struct MarkdownHighlightLayer: NSViewRepresentable {
+    let highlight: MarkdownHighlight
+
+    func makeNSView(context: Context) -> MarkdownHighlightView {
+        let view = MarkdownHighlightView(frame: .zero)
+        view.highlight = highlight
+        highlight.view = view
+        return view
+    }
+
+    func updateNSView(_ view: MarkdownHighlightView, context: Context) {}
+}
+
+final class MarkdownHighlightView: NSView {
+    weak var highlight: MarkdownHighlight?
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let selection = highlight?.selection, selection.selectedRange().length > 0,
+              let manager = selection.layoutManager, let container = selection.textContainer else { return }
+        let range = manager.glyphRange(forCharacterRange: selection.selectedRange(), actualCharacterRange: nil)
+        NSColor.selectedTextBackgroundColor.setFill()
+        manager.enumerateEnclosingRects(
+            forGlyphRange: range, withinSelectedGlyphRange: range, in: container
+        ) { rect, _ in
+            if dirtyRect.intersects(rect) { rect.fill() }
+        }
     }
 }
 
@@ -33,6 +72,7 @@ final class MarkdownSelectionSurface: NSView {
     private(set) var source: MarkdownSelectionSource?
     var openURL: OpenURLAction?
     private(set) var selectionView: MarkdownSelectionView?
+    weak var highlight: MarkdownHighlight?
 
     func update(_ source: MarkdownSelectionSource) {
         self.source = source
@@ -76,6 +116,8 @@ final class MarkdownSelectionSurface: NSView {
         view.autoresizingMask = [.width, .height]
         view.source = { [weak self] in self?.source }
         view.openURL = openURL
+        view.highlight = highlight
+        highlight?.selection = view
         addSubview(view)
         selectionView = view
         return view
@@ -145,6 +187,7 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
     var openURL: OpenURLAction?
     var source: (() -> MarkdownSelectionSource?)?
     private(set) var laidOut: MarkdownSelectionSource?
+    weak var highlight: MarkdownHighlight?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -163,8 +206,12 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
         super.selectAll(sender)
     }
 
-    override func cancelOperation(_ sender: Any?) {
-        nextResponder?.tryToPerform(#selector(cancelOperation(_:)), with: sender)
+    override func keyDown(with event: NSEvent) {
+        if event.charactersIgnoringModifiers == "\u{1b}" {
+            nextResponder?.keyDown(with: event)
+        } else {
+            super.keyDown(with: event)
+        }
     }
 
     override func resignFirstResponder() -> Bool {
@@ -205,11 +252,11 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
         laidOut = source
     }
 
-    /// Only highlight the selection. The SwiftUI text below this view still draws every glyph, link and quote bar.
-    override func draw(_ dirtyRect: NSRect) {
-        guard selectedRange().length > 0, let layoutManager, let textContainer else { return }
-        let range = layoutManager.glyphRange(forBoundingRect: dirtyRect, in: textContainer)
-        layoutManager.drawBackground(forGlyphRange: range, at: textContainerOrigin)
+    // SwiftUI draws the words. Only the background view paints the selection.
+    override func draw(_ dirtyRect: NSRect) {}
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        highlight?.view?.needsDisplay = true
     }
 
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }

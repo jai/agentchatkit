@@ -20,6 +20,34 @@ struct MarkdownSelectionAlignmentTests {
     > A quote with a [link](https://example.com) and enough words to wrap to a second line.
     """
 
+    @Test func issue193NativeHitTestingUsesTheVisibleWordBoundaries() throws {
+        let blocks = MarkdownBlocks.parse("A short introduction.\n\nbegin begin\n\nA paragraph with **bold**, `code` and 🧭.\n\nfinish finish")
+        let context = MarkdownBlockView.Context(
+            headingFont: nil, checkboxes: [:], onCheckbox: nil, folds: FoldSet(), isSelectable: true
+        )
+        let host = NSHostingView(rootView: MarkdownBody(
+            blocks: blocks, context: context, firstBlockInset: 0, hasPointer: true
+        )
+        .font(.system(size: 12))
+        .lineSpacing(3)
+        .frame(width: 320, alignment: .leading))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        let surface = try #require(findSurface(in: host))
+        let view = surface.makeSelectionView()
+        view.selectAll(nil)
+        let lines = try #require(surface.source?.lines)
+        #expect(lines.count == 4)
+        let first = try #require(lines.dropFirst().first)
+        let last = try #require(lines.last)
+        let start = view.characterIndexForInsertion(at: CGPoint(x: first.rect.minX + first.rect.width * 0.53, y: first.rect.midY))
+        let end = view.characterIndexForInsertion(at: CGPoint(x: last.rect.minX + last.rect.width * 0.47, y: last.rect.midY))
+        let expected = (view.string as NSString).range(of: "begin\nA paragraph with bold, code and 🧭.\nfinish")
+        #expect(start == expected.location)
+        #expect(end == NSMaxRange(expected))
+        #expect(surface.source?.linkRects.isEmpty == true)
+    }
+
     @Test func issue193TextKitLinesFollowTheVisibleSwiftUIWords() throws {
         let fonts: [(String, Font)] = [
             ("footnote", .system(size: 12)),
@@ -58,6 +86,7 @@ struct MarkdownSelectionAlignmentTests {
                     let visible = measurements.lines
                     let surface = try #require(findSurface(in: host))
                     #expect(surface.source?.passage == passage)
+                    #expect(surface.source?.linkRects.isEmpty == false)
                     let view = surface.makeSelectionView()
                     view.selectAll(nil)
                     let manager = try #require(view.layoutManager)
@@ -67,7 +96,7 @@ struct MarkdownSelectionAlignmentTests {
                     manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { _, rect, _, _, _ in
                         native.append(rect)
                     }
-                    print("Issue193 \(name) w=\(width) spacing=\(spacing) visible=\(visible.count) native=\(native.count)")
+
                     #expect(!visible.isEmpty)
                     let rows = visible.reduce(into: [CGRect]()) { rows, rect in
                         if let last = rows.last, abs(last.midY - rect.midY) < 1 {
@@ -76,6 +105,7 @@ struct MarkdownSelectionAlignmentTests {
                             rows.append(rect)
                         }
                     }
+                    print("Issue193 \(name) w=\(width) spacing=\(spacing) visible=\(rows.count) native=\(native.count)")
                     #expect(rows.count == native.count)
                     for (swiftUI, textKit) in zip(rows, native) {
                         #expect(swiftUI == textKit)

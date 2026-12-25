@@ -13,11 +13,34 @@ struct MarkdownSelectionIntegrationTests {
     private let list = (1...300).map { "\($0). A long list item with **bold** words and enough text to wrap in the column." }
         .joined(separator: "\n")
 
-    private func render(_ source: String) -> AnyView {
-        AnyView(MarkdownText(source, isSelectable: true).font(.system(size: 14)).frame(width: 380))
+    private let tokens = [
+        " We", "’re", " almost", " done", ",", " but", " don", "'t", " skip", " the",
+        " café", " 🧭", ".\n\n", "Check", " the", " results", ",", " then", " ship", ".",
+    ]
+
+    private func render(_ source: String, hovered: Bool = false) -> AnyView {
+        if hovered {
+            return AnyView(HoveredReply(source: source).font(.system(size: 14)).frame(width: 380))
+        }
+        return AnyView(MarkdownText(source, isSelectable: true).font(.system(size: 14)).frame(width: 380))
     }
 
-    private func measure(_ source: String, streaming: Bool) throws -> Double {
+    private struct HoveredReply: View {
+        let source: String
+        @State private var stream = MarkdownStream()
+        @State private var folds = FoldSet()
+
+        var body: some View {
+            let context = MarkdownBlockView.Context(
+                headingFont: nil, checkboxes: [:], onCheckbox: nil, folds: folds, isSelectable: true
+            )
+            return MarkdownBody(blocks: stream.parse(source), context: context, firstBlockInset: 0, hasPointer: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func measure(_ source: String, streaming: Bool, realistic: Bool = false, hovered: Bool = false) throws -> Double {
         let window = NSWindow(
             contentRect: NSRect(x: -3000, y: -3000, width: 380, height: 500),
             styleMask: [.titled], backing: .buffered, defer: false
@@ -25,7 +48,7 @@ struct MarkdownSelectionIntegrationTests {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         let start = Date.now
-        let host = NSHostingView(rootView: render(source))
+        let host = NSHostingView(rootView: render(source, hovered: hovered))
         window.contentView = host
         window.orderFront(nil)
         host.layoutSubtreeIfNeeded()
@@ -34,8 +57,10 @@ struct MarkdownSelectionIntegrationTests {
         #expect(height > 500)
         guard streaming else { return Date.now.timeIntervalSince(start) * 1000 }
         let stream = Date.now
-        for count in 1...20 {
-            host.rootView = render(source + String(repeating: " word", count: count))
+        var reply = source
+        for token in realistic ? tokens : Array(repeating: " word", count: 20) {
+            reply += token
+            host.rootView = render(reply, hovered: hovered)
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
         }
@@ -58,6 +83,16 @@ struct MarkdownSelectionIntegrationTests {
     @Test func issue193StreamingWithSelectionEnabled() throws {
         let token = try median(description, streaming: true)
         print("Issue193 median ms per token with 300 paragraphs=\(token)")
+    }
+
+    @Test func issue193RealisticStreamingWithAndWithoutHover() throws {
+        for hovered in [false, true] {
+            _ = try measure(description, streaming: true, realistic: true, hovered: hovered)
+            let times = try (1...5).map { _ in
+                try measure(description, streaming: true, realistic: true, hovered: hovered)
+            }
+            print("Issue193 realistic hovered=\(hovered) samples=\(times) median=\(times.sorted()[2])")
+        }
     }
 
     @Test func issue193SelectAllIncludesTheFirstBlockWithAReservedCorner() throws {
@@ -87,6 +122,21 @@ struct MarkdownSelectionIntegrationTests {
         #expect(view.selectedRange() == selection)
         view.selectAll(nil)
         #expect(view.selectedRange().length > selection.length)
+        try update("Changed content.\n\nThe new ending.")
+        #expect(view.selectedRange().length == 0)
+        #expect(view.string == "Changed content.\nThe new ending.")
+    }
+
+    @Test func issue193WriteSelectionUsesCleanTextForServicesAndDragOut() throws {
+        let blocks = MarkdownBlocks.parse("First.\n\nSecond.\n\n- One\n- Two")
+        let passage = try #require(MarkdownPassage.group(blocks, hasActions: false).first)
+        let view = MarkdownSelectionView(usingTextLayoutManager: false)
+        view.source = { MarkdownSelectionSource(passage: passage) }
+        view.selectAll(nil)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        #expect(view.writeSelection(to: board, types: [.string]))
+        #expect(board.string(forType: .string) == "First.\n\nSecond.\n\n• One\n• Two")
     }
 
     @Test func issue193StreamingDefersTextKitLayoutUntilSelectionStarts() throws {
