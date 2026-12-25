@@ -5,12 +5,20 @@ import SwiftUI
 /// italic, strikethrough, `code` and links inside them. On macOS adjacent prose shares a selection while retaining
 /// the same SwiftUI layout and accessibility as the other platforms.
 public struct MarkdownText: View {
+    #if os(macOS)
+    private let source: String
+    @State private var stream = MarkdownStream()
+    public var blocks: [MarkdownBlock] { MarkdownBlocks.parse(source) }
+    #else
     public let blocks: [MarkdownBlock]
+    #endif
     /// For small text, whose headings would otherwise tower over it.
     private let headingFont: Font?
     private let onCheckbox: ((Int, Bool) -> Void)?
     /// By block: which checkbox of the text it is, counting from 0, as the Worker counts them.
+    #if os(iOS)
     private let checkboxes: [Int: Int]
+    #endif
     /// Room kept clear beside the first block only, for buttons over its top corner: the rest uses the full width.
     private let firstBlockInset: CGFloat
     /// Whether its words can be selected. A chat bubble on the phone turns it off: there a long press is the bubble's
@@ -24,12 +32,20 @@ public struct MarkdownText: View {
         onCheckbox: ((Int, Bool) -> Void)? = nil, isSelectable: Bool = true
     ) {
         self.isSelectable = isSelectable
+        #if os(macOS)
+        self.source = source
+        #else
         let parsed = MarkdownBlocks.parse(source)
         blocks = parsed
+        checkboxes = Self.checkboxIndices(parsed)
+        #endif
         self.headingFont = headingFont
         self.firstBlockInset = firstBlockInset
         self.onCheckbox = onCheckbox
-        checkboxes = Dictionary(uniqueKeysWithValues: parsed.flatMap(\.flattened).filter(Self.isCheckbox).enumerated()
+    }
+
+    private static func checkboxIndices(_ parsed: [MarkdownBlock]) -> [Int: Int] {
+        Dictionary(uniqueKeysWithValues: parsed.flatMap(\.flattened).filter(Self.isCheckbox).enumerated()
             .map { ($1.id, $0) })
     }
 
@@ -41,16 +57,17 @@ public struct MarkdownText: View {
     }
 
     public var body: some View {
-        MarkdownBody(blocks: blocks, context: context, firstBlockInset: firstBlockInset)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .selectable(isSelectable)
-    }
-
-    private var context: MarkdownBlockView.Context {
-        .init(
+        #if os(macOS)
+        let blocks = stream.parse(source)
+        let checkboxes = onCheckbox == nil ? [:] : Self.checkboxIndices(blocks)
+        #endif
+        let context = MarkdownBlockView.Context(
             headingFont: headingFont, checkboxes: checkboxes, onCheckbox: onCheckbox, folds: folds,
             isSelectable: isSelectable
         )
+        return MarkdownBody(blocks: blocks, context: context, firstBlockInset: firstBlockInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .selectable(isSelectable)
     }
 }
 
@@ -113,6 +130,38 @@ private struct MarkdownBody: View {
 }
 
 #if os(macOS)
+/// Keep one snapshot per rendered message. A plain word appended to ordinary prose cannot change
+/// earlier blocks. Reparse on edits, Markdown punctuation, line breaks and ambiguous endings.
+@MainActor final class MarkdownStream {
+    private var previous = ""
+    private var blocks: [MarkdownBlock] = []
+
+    func parse(_ source: String) -> [MarkdownBlock] {
+        if !source.utf8.elementsEqual(previous.utf8), !appendProse(source) {
+            blocks = MarkdownBlocks.parse(source)
+        }
+        previous = source
+        return blocks
+    }
+
+    private func appendProse(_ source: String) -> Bool {
+        guard let last = blocks.last, last.kind == .paragraph,
+              let run = last.content.runs.last, run.link == nil, run.inlinePresentationIntent == nil,
+              run.imageURL == nil, let end = previous.utf8.last, end == 46 || Self.isLetter(end),
+              last.content.characters.last == previous.last, source.utf8.starts(with: previous.utf8)
+        else { return false }
+        let added = source.utf8.dropFirst(previous.utf8.count)
+        guard added.first == 32, added.dropFirst().allSatisfy(Self.isLetter), added.count > 1 else { return false }
+        let words = AttributedString(String(decoding: added, as: UTF8.self), attributes: run.attributes)
+        blocks[blocks.count - 1].content.append(words)
+        return true
+    }
+
+    private nonisolated static func isLetter(_ byte: UInt8) -> Bool {
+        (65...90).contains(byte) || (97...122).contains(byte)
+    }
+}
+
 private struct MarkdownParagraphs: View, Equatable {
     let blocks: ArraySlice<MarkdownBlock>
     let inset: CGFloat

@@ -63,5 +63,22 @@ struct MarkdownSelectionTests {
         #expect(original.blocks.dropLast() == streaming.blocks.dropLast())
         #expect(original.blocks.last != streaming.blocks.last)
     }
+
+    @Test func issue193StreamingPreservesTheFullParserOutput() {
+        let stream = MarkdownStream()
+        let start = "First paragraph.\n\nA paragraph with **bold** words."
+        let sources = [
+            start, start + " more", start + " more words", start + " more words", start,
+            start + " **strong**", start + " **strong** after", start + "\n\nNext",
+            "A [link](https://example.com)", "A [link](https://example.com) next",
+            "A [reference][a]", "A [reference][a]\n\n[a]: https://example.com",
+            "Line\n\n- One", "Line\n\n- One more", "A quote\n\n> Hello", "A quote\n\n> Hello again",
+            "An unfinished *phrase", "An unfinished *phrase here", "An unfinished *phrase here*",
+            "Trailing space ", "Trailing space more", "An emoji 👋", "An emoji 👋 hello", ""
+        ]
+        for source in sources {
+            #expect(stream.parse(source) == MarkdownBlocks.parse(source))
+        }
+    }
 }
 #endif
