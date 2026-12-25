@@ -92,13 +92,37 @@ private struct MarkdownBody: View {
         }
     }
 
-    private func single(_ block: MarkdownBlock) -> some View {
+    @ViewBuilder private func single(_ block: MarkdownBlock) -> some View {
+        #if os(macOS)
+        if block.kind == .paragraph {
+            MarkdownParagraph(words: block.content)
+                .equatable()
+                .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
+        } else {
+            MarkdownBlockView(block: block, context: context)
+                .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
+        }
+        #else
         MarkdownBlockView(block: block, context: context)
             .padding(.trailing, block.id == blocks.first?.id ? firstBlockInset : 0)
+        #endif
     }
 }
 
 #if os(macOS)
+/// A stream changes the last paragraph. Let SwiftUI keep the unchanged paragraphs' text layouts.
+private struct MarkdownParagraph: View, Equatable {
+    let words: AttributedString
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.words == rhs.words
+    }
+
+    var body: some View {
+        Text(words)
+    }
+}
+
 /// Only independently interactive blocks break a passage. The first paragraph's reserved corner is a
 /// margin on that paragraph, so it can still participate in a drag into the rest of the message.
 struct MarkdownPassage: Identifiable, Equatable {

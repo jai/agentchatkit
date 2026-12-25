@@ -5,6 +5,7 @@ import SwiftUI
 import Testing
 
 @MainActor
+@Suite(.serialized)
 struct MarkdownSelectionRenderingTests {
     private let sample = """
     ## A heading
@@ -33,6 +34,43 @@ struct MarkdownSelectionRenderingTests {
         #expect(before.representation(using: .png, properties: [:]) == after.representation(using: .png, properties: [:]))
     }
 
+    /// The original block layout, including the single measurement of the list words and the quote's full-height bar.
+    @Test func issue193MatchesTheOriginalHeadingListAndQuotePixels() throws {
+        let blocks = MarkdownBlocks.parse(sample)
+        let reference = VStack(alignment: .leading, spacing: ChatSpace.sm) {
+            ForEach(blocks) { block in
+                switch block.kind {
+                case .heading:
+                    Text(block.content)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.trailing, 30)
+                case .listItem(let marker, let depth):
+                    MarkdownListItemLayout(gap: MarkdownStyle.markerGap) {
+                        Text(marker).monospacedDigit().foregroundStyle(.secondary)
+                        Text(block.content)
+                    }
+                    .padding(.leading, CGFloat(depth - 1) * MarkdownStyle.indent)
+                case .quote:
+                    Text(block.content)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, MarkdownStyle.quoteInset)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(.tertiary).frame(width: MarkdownStyle.quoteBar)
+                        }
+                default:
+                    Text(block.content)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+        let main = try render(reference)
+        let selected = try render(MarkdownText(sample, headingFont: .headline, firstBlockInset: 30))
+        #expect(main.size == selected.size)
+        #expect(main.representation(using: .png, properties: [:]) == selected.representation(using: .png, properties: [:]))
+    }
+
     @Test func issue193ParagraphsKeepTheirOriginalSpacingAndHeadingFont() throws {
         let source = "## Heading\n\nBody text."
         let reference = VStack(alignment: .leading, spacing: ChatSpace.sm) {
@@ -44,6 +82,37 @@ struct MarkdownSelectionRenderingTests {
         let selected = try render(MarkdownText(source, headingFont: .headline))
         #expect(main.size == selected.size)
         #expect(main.representation(using: .png, properties: [:]) == selected.representation(using: .png, properties: [:]))
+    }
+
+    @Test func issue193VoiceOverStillFindsTheHeadingAsItsOwnElement() throws {
+        let host = NSHostingView(rootView: MarkdownText("## Heading\n\nBody text.").frame(width: 220))
+        let window = NSWindow(
+            contentRect: NSRect(x: -3000, y: -3000, width: 220, height: 180),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        let until = Date(timeIntervalSinceNow: 2)
+        var roles: [String] = []
+        while !roles.contains("AXHeading"), Date.now < until {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            roles = accessibilityRoles(in: host)
+        }
+        #expect(roles.contains("AXHeading"), "Roles: \(roles)")
+    }
+
+    private func accessibilityRoles(in element: NSObject) -> [String] {
+        // SwiftUI's accessibility elements answer the selectors without declaring NSAccessibility conformance.
+        let children = NSSelectorFromString("accessibilityChildren")
+        let role = NSSelectorFromString("accessibilityRole")
+        guard element.responds(to: children),
+              let items = element.perform(children)?.takeUnretainedValue() as? [NSObject] else { return [] }
+        return items.flatMap { child -> [String] in
+            let name = child.responds(to: role) ? child.perform(role)?.takeUnretainedValue() as? String : nil
+            return [name].compactMap { $0 } + accessibilityRoles(in: child)
+        }
     }
 }
 #endif

@@ -32,11 +32,17 @@ struct MarkdownSelectionOverlay: NSViewRepresentable {
     }
 
     func updateNSView(_ view: MarkdownSelectionView, context: Context) {
+        view.openURL = openURL
+        // Keep the current passage by value. Resolve the environment and build TextKit's attributes only
+        // when a gesture or Select All asks for them. Streaming updates only replace this closure.
+        view.source = { selectionSource() }
+    }
+
+    private func selectionSource() -> MarkdownSelectionSource {
         let body = font ?? .body
         let title = headingFont ?? theme.font(.headline)
         let subtitle = headingFont ?? theme.font(.subheadline).weight(.semibold)
-        view.openURL = openURL
-        view.source = MarkdownSelectionSource(
+        return MarkdownSelectionSource(
             passage: passage, inset: inset, spacing: spacing,
             body: body.resolve(in: fonts).ctFont as NSFont,
             title: title.resolve(in: fonts).ctFont as NSFont,
@@ -139,14 +145,8 @@ private extension NSAttributedString.Key {
 
 final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
     var openURL: OpenURLAction?
-    var source: MarkdownSelectionSource? {
-        didSet {
-            if !needsLayoutForSelection, source != oldValue {
-                needsLayoutForSelection = true
-            }
-        }
-    }
-    private var needsLayoutForSelection = true
+    var source: (() -> MarkdownSelectionSource)?
+    private var laidOut: MarkdownSelectionSource?
 
     override func mouseDown(with event: NSEvent) {
         prepareSelection()
@@ -159,13 +159,13 @@ final class MarkdownSelectionView: NSTextView, NSTextViewDelegate {
     }
 
     private func prepareSelection() {
-        guard needsLayoutForSelection, let source, let storage = textStorage else { return }
+        guard let source = source?(), source != laidOut, let storage = textStorage else { return }
         let selection = selectedRange()
         storage.setAttributedString(source.layout())
         if NSMaxRange(selection) <= storage.length {
             setSelectedRange(selection)
         }
-        needsLayoutForSelection = false
+        laidOut = source
     }
 
     /// Only highlight the selection. The SwiftUI text below this view still draws every glyph, link and quote bar.
