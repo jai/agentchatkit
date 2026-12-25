@@ -148,10 +148,16 @@ private struct MarkdownBody: View {
         guard let last = blocks.last, last.kind == .paragraph,
               let run = last.content.runs.last, run.link == nil, run.inlinePresentationIntent == nil,
               run.imageURL == nil, let end = previous.utf8.last, end == 46 || Self.isLetter(end),
-              last.content.characters.last == previous.last, source.utf8.starts(with: previous.utf8)
+              source.utf8.starts(with: previous.utf8)
         else { return false }
         let added = source.utf8.dropFirst(previous.utf8.count)
-        guard added.first == 32, added.dropFirst().allSatisfy(Self.isLetter), added.count > 1 else { return false }
+        let letters = added.first == 32 ? added.dropFirst() : added
+        guard !letters.isEmpty, letters.allSatisfy(Self.isLetter), end != 46 || added.first == 32,
+              previous.hasSuffix(String(last.content[run.range].characters))
+        else { return false }
+        // A link definition can end in the same letters as the last visible paragraph.
+        let line = previous.reversed().prefix { !$0.isNewline }
+        guard !line.contains("]") else { return false }
         let words = AttributedString(String(decoding: added, as: UTF8.self), attributes: run.attributes)
         blocks[blocks.count - 1].content.append(words)
         return true
