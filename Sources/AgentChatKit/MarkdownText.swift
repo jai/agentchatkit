@@ -60,24 +60,35 @@ private struct MarkdownBody: View {
     let context: MarkdownBlockView.Context
     let firstBlockInset: CGFloat
 
+    #if os(macOS)
+    @State private var hasPointer = false
+    #endif
+
     var body: some View {
+        #if os(macOS)
         VStack(alignment: .leading, spacing: ChatSpace.sm) {
-            #if os(macOS)
-            ForEach(MarkdownPassage.group(blocks, hasActions: context.onCheckbox != nil)) { passage in
-                if passage.blocks.count > 1 {
-                    MarkdownPassageView(
-                        passage: passage, context: context, inset: passage.id == blocks.first?.id ? firstBlockInset : 0
-                    )
-                } else if let block = passage.blocks.first {
-                    single(block)
+            if hasPointer, context.isSelectable {
+                ForEach(MarkdownPassage.group(blocks, hasActions: context.onCheckbox != nil)) { passage in
+                    if passage.blocks.count > 1 {
+                        MarkdownPassageView(
+                            passage: passage, context: context, inset: passage.id == blocks.first?.id ? firstBlockInset : 0
+                        )
+                    } else if let block = passage.blocks.first {
+                        single(block)
+                    }
                 }
+            } else {
+                ForEach(blocks) { single($0) }
             }
-            #else
-            ForEach(blocks) { block in
-                single(block)
-            }
-            #endif
         }
+        .onHover { inside in
+            if inside { hasPointer = true }
+        }
+        #else
+        VStack(alignment: .leading, spacing: ChatSpace.sm) {
+            ForEach(blocks) { single($0) }
+        }
+        #endif
     }
 
     private func single(_ block: MarkdownBlock) -> some View {
@@ -93,48 +104,18 @@ private struct MarkdownPassageView: View {
     let passage: MarkdownPassage
     let context: MarkdownBlockView.Context
     let inset: CGFloat
-    @State private var hasPointer = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: ChatSpace.sm) {
-            ForEach(passage.sections) { section in
-                MarkdownSection(section: section, context: context, inset: section.id == passage.id ? inset : 0)
-                    .equatable()
+            ForEach(passage.blocks) { block in
+                MarkdownBlockView(block: block, context: context)
+                    .padding(.trailing, block.id == passage.id ? inset : 0)
             }
         }
         .textSelection(.disabled)
-        .contentShape(.rect)
-        .onHover { inside in
-            if inside, context.isSelectable {
-                hasPointer = true
-            }
-        }
         .overlay(alignment: .topLeading) {
-            if context.isSelectable, hasPointer {
-                MarkdownSelectionOverlay(passage: passage, headingFont: context.headingFont, inset: inset)
-                    .accessibilityHidden(true)
-            }
-        }
-    }
-}
-
-/// SwiftUI otherwise revisits every block of a growing reply on each token. Give it stable groups of
-/// prose so only the group containing a change needs to be laid out again. Controls have their own views.
-private struct MarkdownSection: View, Equatable {
-    let section: MarkdownPassage.Section
-    let context: MarkdownBlockView.Context
-    let inset: CGFloat
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.section == rhs.section && lhs.inset == rhs.inset && lhs.context.headingFont == rhs.context.headingFont
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: ChatSpace.sm) {
-            ForEach(section.blocks) { block in
-                MarkdownBlockView(block: block, context: context)
-                    .padding(.trailing, block.id == section.id ? inset : 0)
-            }
+            MarkdownSelectionOverlay(passage: passage, headingFont: context.headingFont, inset: inset)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -144,18 +125,6 @@ private struct MarkdownSection: View, Equatable {
 struct MarkdownPassage: Identifiable, Equatable {
     let id: Int
     private(set) var blocks: [MarkdownBlock]
-
-    struct Section: Identifiable, Equatable {
-        let id: Int
-        let blocks: ArraySlice<MarkdownBlock>
-    }
-
-    var sections: [Section] {
-        let groupSize = 32
-        return stride(from: 0, to: blocks.count, by: groupSize).map { start in
-            Section(id: blocks[start].id, blocks: blocks[start..<min(start + groupSize, blocks.count)])
-        }
-    }
 
     static func group(_ blocks: [MarkdownBlock], hasActions: Bool) -> [Self] {
         var passages: [Self] = []

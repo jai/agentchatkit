@@ -55,13 +55,13 @@ struct MarkdownSelectionTests {
         #expect(MarkdownPassage.group(blocks, hasActions: false).count == 1)
     }
 
-    @Test func issue193AStreamChangesOnlyTheLastProseSection() throws {
+    @Test func issue193AStreamKeepsTheSamePassageIdentity() throws {
         let body = (1...100).map { "Paragraph \($0)" }.joined(separator: "\n\n")
         let original = try #require(MarkdownPassage.group(MarkdownBlocks.parse(body), hasActions: false).first)
         let streaming = try #require(MarkdownPassage.group(MarkdownBlocks.parse(body + " more"), hasActions: false).first)
-        #expect(original.sections.count > 1)
-        #expect(original.sections.dropLast() == streaming.sections.dropLast())
-        #expect(original.sections.last != streaming.sections.last)
+        #expect(original.id == streaming.id)
+        #expect(original.blocks.dropLast() == streaming.blocks.dropLast())
+        #expect(original.blocks.last != streaming.blocks.last)
     }
 }
 #endif
