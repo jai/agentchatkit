@@ -24,6 +24,19 @@ struct DemoAdoptionFixtures: View {
             case "screenshots-conversation": DemoScreenshotConversation()
             case "message-content": DemoMessageContent()
             #if os(macOS)
+            case "markdown-hover":
+                let image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+                MarkdownText("""
+                A heading and some **bold** words.
+
+                A second paragraph with `code`.
+
+                ![Picture](data:image/png;base64,\(image))
+                """)
+                .font(.system(size: 12))
+                .lineSpacing(3)
+                .frame(width: 240)
+                .accessibilityIdentifier("markdown-hover")
             case "markdown-partial":
                 MarkdownText("""
                 A short introduction.

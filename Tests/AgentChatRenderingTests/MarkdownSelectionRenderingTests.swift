@@ -49,25 +49,11 @@ struct MarkdownSelectionRenderingTests {
         host.frame.size = host.fittingSize
         host.layoutSubtreeIfNeeded()
         let surface = try #require(selectionSurface(in: host))
-        let window = NSWindow(
-            contentRect: NSRect(origin: CGPoint(x: -3000, y: -3000), size: host.frame.size),
-            styleMask: [.borderless], backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
         let afterHover = try snapshot(host)
-        let point = surface.convert(CGPoint(x: 12, y: 10), to: nil)
-        func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try #require(NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
-            ))
-        }
-        window.postEvent(try event(.leftMouseUp), atStart: true)
-        surface.mouseDown(with: try event(.leftMouseDown))
-        #expect(surface.selectionView?.selectedRange().length == 0)
+        let view = surface.makeSelectionView()
+        view.selectAll(nil)
+        view.setSelectedRange(NSRange(location: 1, length: 0))
+        #expect(view.bounds == surface.bounds)
         let afterClick = try snapshot(host)
         let expected = before.representation(using: .png, properties: [:])
         #expect(expected == afterHover.representation(using: .png, properties: [:]))

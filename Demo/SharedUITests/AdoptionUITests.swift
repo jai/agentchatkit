@@ -273,6 +273,22 @@ final class AdoptionUITests: FixtureUITestCase {
         XCTAssertEqual(copied, "The first paragraph has bold words.\n\nA second paragraph has code.\n\n• One item\n• Another item")
     }
 
+    func testIssue193HoverAndClickPreserveTheImageAndTextPixels() {
+        launch("markdown-hover")
+        let passage = element("markdown-hover")
+        let words = words("A second paragraph")
+        XCTAssertTrue(passage.waitForExistence(timeout: 5))
+        XCTAssertTrue(words.waitForExistence(timeout: 5))
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).hover()
+        let before = passage.screenshot().pngRepresentation
+        words.hover()
+        let hovered = passage.screenshot().pngRepresentation
+        words.click()
+        let clicked = passage.screenshot().pngRepresentation
+        XCTAssertEqual(before, hovered)
+        XCTAssertEqual(hovered, clicked)
+    }
+
     func testIssue193DragFromTheMiddleOfBlockTwoToTheMiddleOfBlockFour() {
         launch("markdown-partial")
         let first = words("begin begin")
