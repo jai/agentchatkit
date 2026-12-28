@@ -5,8 +5,8 @@ X := mise exec
 # Git hooks must not leak their checkout-specific variables into SwiftPM subprocesses.
 unexport $(shell git rev-parse --local-env-vars 2>/dev/null)
 SWIFTFORMAT := $(X) swiftformat@0.64.7 -- swiftformat
-SWIFTLINT := $(X) swiftlint@0.65.1 -- swiftlint lint --strict --quiet
 APPLE_LINT := $(X) node@26.13.1 -- node scripts/apple-lint.mjs
+SWIFTLINT := $(APPLE_LINT) --check-swiftlint && $(X) swiftlint@0.65.1 -- swiftlint lint --strict --quiet
 RUFF := $(X) ruff@0.17.5 -- ruff
 OXFMT := $(X) node@26.13.1 -- npx --yes oxfmt@0.78.0 --threads=$(JOBS)
 .PHONY: fix lint-sdk lint-workflows test-unit-sdk test-integration-sdk test-ui-sdk lint all-tests
@@ -32,6 +32,7 @@ SCRIPT_TESTS = python3 -I -m unittest discover -s scripts -p 'test_*.py'
 lint-sdk:
 	$(SWIFTFORMAT) Sources Tests Demo Package.swift --lint
 	$(SWIFTLINT)
+	$(X) node@26.13.1 swiftlint@0.65.1 -- node --test scripts/swiftlint.test.mjs
 	$(APPLE_LINT)
 	cd server && $(X) node@26.13.1 -- npx --no-install oxfmt --check .
 	cd server && $(X) node@26.13.1 -- npx --no-install oxlint --deny-warnings
