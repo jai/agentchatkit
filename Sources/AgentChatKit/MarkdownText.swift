@@ -389,6 +389,8 @@ private struct MarkdownTableView: View {
                     row(table.rows[index], isHeader: false)
                 }
             }
+            // As tall as its rows, whatever height it is offered: its cells would stretch to fill any more than that.
+            .fixedSize(horizontal: false, vertical: true)
             .overlay(
                 RoundedRectangle(cornerRadius: ChatRadius.sm, style: .continuous)
                     .strokeBorder(theme.line, lineWidth: MarkdownStyle.hairline)
