@@ -15,6 +15,8 @@ struct ChatFeedTests {
         var waitWhat: Bool
         var isLoadingEarlier = false
         var readsEnd = true
+        var sent = 0
+        var composerHeight: CGFloat = 60
 
         init(_ messages: [ChatMessage], waitWhat: Bool = false) {
             self.messages = messages
@@ -47,10 +49,10 @@ struct ChatFeedTests {
 
         var body: some View {
             ChatView(
-                messages: feed.messages, sent: 0, readsEnd: $feed.readsEnd, isLoadingEarlier: feed.isLoadingEarlier,
-                focus: $focused, waitWhat: feed.waitWhat ? {} : nil,
+                messages: feed.messages, sent: feed.sent, readsEnd: $feed.readsEnd,
+                isLoadingEarlier: feed.isLoadingEarlier, focus: $focused, waitWhat: feed.waitWhat ? {} : nil,
                 extras: { _ in Text("Sending") }, header: { EmptyView() }, footer: { EmptyView() },
-                composer: { Color.clear.frame(height: 60) }
+                composer: { Color.clear.frame(height: feed.composerHeight) }
             )
             .chatMessageContent(when: { _ in true }) { message in
                 Text(message.text).background { Marker(id: message.id, marks: marks) }
@@ -135,6 +137,17 @@ struct ChatFeedTests {
         return film
     }
 
+    private static func land(_ messages: [ChatMessage], in feed: Feed, after delay: Int) {
+        Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(delay))
+                feed.messages = messages
+            } catch {
+                Issue.record(error, "the messages never landed")
+            }
+        }
+    }
+
     private static func expectSteady(_ film: Film) {
         #expect(film.madeAgain == 0, "its view is kept")
         #expect(film.dimmest > 0.98, "it stays opaque")
@@ -178,6 +191,45 @@ struct ChatFeedTests {
         feed.readsEnd = false
         let film = try await Self.film("m18", in: feed) { feed.messages.append(Self.message(20)) }
         Self.expectSteady(film)
+        #expect(abs(film.moved) < 2)
+    }
+
+    /// A thread opens with its question alone, its bars come in, and its messages land in the middle of that. The page
+    /// went on to where its end had been, the top, and stayed there (Agent Pager 2.8.0, 2026-12-30).
+    @Test(arguments: [0, 60, 120, 180, 240, 400])
+    func messagesLandingAsTheBarsComeInLeaveThePageAtItsEnd(after delay: Int) async throws {
+        let feed = Feed([Self.message(19)])
+        let film = try await Self.film("m19", in: feed) {
+            feed.composerHeight += 80
+            Self.land((0 ..< 20).map { Self.message($0) }, in: feed, after: delay)
+        }
+        #expect(abs(film.distanceToEnd) < 1, "the page is at its end")
+    }
+
+    /// The page goes to the end with a message of his, and the agent's answer lands on the way.
+    @Test func aMessageLandingWhileThePageGoesToTheEndIsCaughtUpWith() async throws {
+        let feed = Feed((0 ..< 20).map { Self.message($0) })
+        let film = try await Self.film("m19", in: feed) {
+            feed.messages.append(Self.message(20, .mine))
+            feed.sent += 1
+            Self.land(feed.messages + [Self.message(21)], in: feed, after: 100)
+        }
+        #expect(abs(film.distanceToEnd) < 1, "the page is at its end")
+    }
+
+    /// The field grows with what he writes, or the keyboard comes up under it.
+    @Test func aBarThatGrowsLiftsTheEndOfTheChat() async throws {
+        let feed = Feed((0 ..< 20).map { Self.message($0) })
+        let film = try await Self.film("m19", in: feed) { feed.composerHeight += 300 }
+        Self.expectSteady(film)
+        #expect(abs(film.moved + 300) < 2, "the newest message rises with the bar")
+        #expect(abs(film.distanceToEnd) < 1, "the page is at its end")
+    }
+
+    @Test func aBarThatGrowsLeavesAReaderFurtherUpWhereTheyAre() async throws {
+        let feed = Feed((0 ..< 20).map { Self.message($0) })
+        feed.readsEnd = false
+        let film = try await Self.film("m18", in: feed) { feed.composerHeight += 300 }
         #expect(abs(film.moved) < 2)
     }
 

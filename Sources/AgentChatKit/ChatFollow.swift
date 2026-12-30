@@ -60,10 +60,12 @@ private struct ChatFollow<Sent: Equatable>: ViewModifier {
                     toEnd()
                 }
             }
-            // The keyboard, or a field growing, covers the end of the page: someone reading it stays with it.
+            // The keyboard, or a field growing, covers the end of the page: someone reading it stays with it. At once:
+            // a slide ends where the end was as it began, and what lands on the way is left out of sight (Agent Pager
+            // 2.8.0: a thread opened at its newest messages, then went back to its top).
             .onScrollGeometryChange(for: CGFloat.self, of: \.contentInsets.bottom) { old, new in
                 if readsEnd, new > old {
-                    toEnd()
+                    proxy.scrollTo(endID, anchor: .bottom)
                 }
             }
             // A message they send lands at the end: the page goes there with it.
