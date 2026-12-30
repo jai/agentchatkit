@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Markdown drawn as GitHub draws it: paragraphs, headings, nested bullet, numbered and task lists, fenced code and
-/// tables that scroll sideways when wide, quotes, rules, images and `<details>` sections that open in place, with bold,
+/// tables that are read sideways when wide, quotes, rules, images and `<details>` sections that open in place, with bold,
 /// italic, strikethrough, `code` and links inside them. On macOS adjacent prose shares a selection while retaining
 /// the same SwiftUI layout and accessibility as the other platforms. Code, tables, images and controls end
 /// a passage. Command-A selects the current passage.
@@ -374,80 +374,6 @@ struct MarkdownBlockView: View {
     }
 }
 
-/// A GitHub table: a header on the fill, a hairline between rows, each column aligned as its `:---:` says. Wider than
-/// the text, it scrolls sideways; a long cell wraps at `MarkdownStyle.tableCellMaxWidth`.
-private struct MarkdownTableView: View {
-    @Environment(\.chatTheme) private var theme
-    let table: MarkdownTable
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                row(table.header, isHeader: true)
-                ForEach(table.rows.indices, id: \.self) { index in
-                    Divider()
-                    row(table.rows[index], isHeader: false)
-                }
-            }
-            // As tall as its rows, whatever height it is offered: its cells would stretch to fill any more than that.
-            .fixedSize(horizontal: false, vertical: true)
-            .overlay(
-                RoundedRectangle(cornerRadius: ChatRadius.sm, style: .continuous)
-                    .strokeBorder(theme.line, lineWidth: MarkdownStyle.hairline)
-            )
-            .clipShape(.rect(cornerRadius: ChatRadius.sm, style: .continuous))
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .accessibilityIdentifier("markdown-table")
-    }
-
-    private func row(_ cells: [AttributedString], isHeader: Bool) -> some View {
-        GridRow {
-            ForEach(Array(cells.enumerated()), id: \.offset) { column, words in
-                CappedWidth(maxWidth: MarkdownStyle.tableCellMaxWidth) {
-                    Text(words)
-                        .fontWeight(isHeader ? .semibold : nil)
-                        .multilineTextAlignment(textAlignment(column))
-                }
-                .padding(.horizontal, ChatSpace.sm)
-                .padding(.vertical, ChatSpace.xs)
-                // Each cell fills its row and column, so the header's fill has no gaps.
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlignment(column))
-                .background(isHeader ? theme.groundFill : Color.clear)
-                .gridColumnAlignment(gridAlignment(column))
-            }
-        }
-    }
-
-    private func alignment(_ column: Int) -> MarkdownTable.Alignment {
-        table.alignments.indices.contains(column) ? table.alignments[column] : .leading
-    }
-
-    private func textAlignment(_ column: Int) -> TextAlignment {
-        switch alignment(column) {
-        case .leading: .leading
-        case .center: .center
-        case .trailing: .trailing
-        }
-    }
-
-    private func frameAlignment(_ column: Int) -> Alignment {
-        switch alignment(column) {
-        case .leading: .leading
-        case .center: .center
-        case .trailing: .trailing
-        }
-    }
-
-    private func gridAlignment(_ column: Int) -> HorizontalAlignment {
-        switch alignment(column) {
-        case .leading: .leading
-        case .center: .center
-        case .trailing: .trailing
-        }
-    }
-}
-
 /// An image on its own line, as wide as the text and no taller than `MarkdownStyle.imageMaxHeight`; its alt text while
 /// it loads and when it can't be read (a private repo's attachment needs GitHub's sign-in).
 private struct MarkdownImage: View {
@@ -471,31 +397,6 @@ private struct MarkdownImage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Its view at its own width up to `maxWidth`, and wrapped to `maxWidth` past it, with the height that takes. A table in
-/// a sideways scroll offers no width, so a cell's words would otherwise be measured on one line and drawn on several.
-private struct CappedWidth: Layout {
-    let maxWidth: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let view = subviews.first else {
-            return .zero
-        }
-        let width = self.width(view, proposal)
-        return CGSize(width: width, height: view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(
-            at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
-        )
-    }
-
-    private func width(_ view: LayoutSubview, _ proposal: ProposedViewSize) -> CGFloat {
-        let ideal = view.sizeThatFits(.unspecified).width
-        return min(ideal, maxWidth, proposal.width ?? .infinity)
     }
 }
 
