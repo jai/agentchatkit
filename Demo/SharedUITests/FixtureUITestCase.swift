@@ -7,12 +7,12 @@ class FixtureUITestCase: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     func launch(_ fixture: String, appearance: String = "light", customIDs: Bool = true,
-                legacyTypography: Bool = false) {
+                legacyTypography: Bool = false, arguments: [String] = []) {
         if app != nil { app.terminate() }
         app = XCUIApplication()
         app.launchArguments = ["-DemoFixture", fixture, "-DemoTheme", "paper", "-DemoAppearance", appearance,
                                "-DemoCustomIDs", customIDs ? "YES" : "NO",
-                               "-DemoLegacyTypography", legacyTypography ? "YES" : "NO"]
+                               "-DemoLegacyTypography", legacyTypography ? "YES" : "NO"] + arguments
         app.launch()
         #if os(macOS)
         if !app.windows.firstMatch.waitForExistence(timeout: 2) {

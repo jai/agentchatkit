@@ -69,6 +69,7 @@ struct DemoAdoptionFixtures: View {
                 - Another item
                 """)
                 .padding()
+            case "markdown-links": DemoMarkdownLinks()
             case "reply-summary": DemoReplySummary(isOn: true)
             case "reply-summary-off": DemoReplySummary(isOn: false)
             case "composer-paste": DemoComposerPaste()
