@@ -277,8 +277,10 @@ struct MarkdownBlockView: View {
         switch block.kind {
         case .paragraph:
             Text(block.content)
+                .linkTaps(block.content, context)
         case .heading(let level):
             Text(block.content)
+                .linkTaps(block.content, context)
                 .font(context.headingFont ?? (level <= 2 ? theme.font(.headline) : theme.font(.subheadline).weight(.semibold)))
                 #if os(macOS)
                 // A selectable Text exposes a pair of AXStaticText elements. Keep one heading in the rotor
@@ -300,6 +302,7 @@ struct MarkdownBlockView: View {
             .background(.fill.tertiary, in: .rect(cornerRadius: ChatRadius.md))
         case .quote:
             Text(block.content)
+                .linkTaps(block.content, context)
                 .foregroundStyle(.secondary)
                 .padding(.leading, MarkdownStyle.quoteInset)
                 .overlay(alignment: .leading) {
@@ -341,6 +344,7 @@ struct MarkdownBlockView: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Text(block.content)
+                    .linkTaps(block.content, context)
             }
         }
     }
@@ -500,6 +504,16 @@ private struct CappedWidth: Layout {
 }
 
 extension View {
+    /// On iOS, a tap on a link in selectable text opens it (`markdownLinkTaps`). The Mac's selection layer opens links
+    /// itself, and text that can't be selected opens them as SwiftUI does.
+    @ViewBuilder func linkTaps(_ content: AttributedString, _ context: MarkdownBlockView.Context) -> some View {
+        #if os(iOS)
+        markdownLinkTaps(content, isOn: context.isSelectable)
+        #else
+        self
+        #endif
+    }
+
     /// Text selection on or off, as a value.
     @ViewBuilder func selectable(_ isOn: Bool) -> some View {
         if isOn {
