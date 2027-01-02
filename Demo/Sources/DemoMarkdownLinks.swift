@@ -10,7 +10,7 @@ struct DemoMarkdownLinks: View {
         ScrollView {
             VStack(alignment: .leading, spacing: ChatSpace.lg) {
                 // Room above and below, so the page can scroll with its links still on screen.
-                Color.clear.frame(height: 60)
+                Color.clear.frame(height: 100)
                 MarkdownText("""
                 [The guide](https://example.com/guide) says to read first, then keep reading these plain words.
 
@@ -22,6 +22,11 @@ struct DemoMarkdownLinks: View {
                 """)
                 // A column as narrow as a phone's, so the long link wraps on any screen.
                 .frame(maxWidth: 320, alignment: .leading)
+                // A chat bubble's words don't select on the phone: a long press on its link is the bubble's menu.
+                SessionBubble(
+                    title: nil, text: "An answer with [a bubble link](https://example.com/bubble).", date: nil,
+                    isMine: false
+                )
                 Text("Opened \(opened.count): \(opened.last?.absoluteString ?? "none")")
                     .accessibilityIdentifier("markdown-links-opened")
                 Color.clear.frame(height: 1600)

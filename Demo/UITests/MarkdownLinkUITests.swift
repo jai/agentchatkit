@@ -54,16 +54,27 @@ final class MarkdownLinkUITests: FixtureUITestCase {
         }
     }
 
-    func testIssue218ALongPressBesideOrOnALinkSelectsAndOpensNothing() {
+    /// Beside a link, a long press selects. On the link, the layer takes the press: it opens nothing and doesn't
+    /// select.
+    func testIssue218ALongPressBesideALinkSelectsAndOnALinkOpensNothing() {
         open()
         let words = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'plain words'")).firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: 5))
         words.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.2)).press(forDuration: 1)
         XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5), "a long press on the words selects them")
         app.tap()
-        link("The guide").press(forDuration: 1)
+        wait(app.menuItems["Copy"], "exists == false")
+        link("The guide").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 1)
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertEqual(opened.label, "Opened 0: none", "a long press on a link doesn't open it")
+    }
+
+    /// A bubble's words don't select on the phone, so its links have no layer: a long press is still its menu.
+    func testIssue218ALongPressOnALinkInAChatBubbleKeepsItsMenu() {
+        open()
+        link("a bubble link").press(forDuration: 1)
+        XCTAssertTrue(element("bubble-copy").waitForExistence(timeout: 5), "the bubble's Copy")
+        XCTAssertEqual(opened.label, "Opened 0: none")
     }
 
     /// The largest text sizes wrap links onto two lines.
@@ -79,23 +90,43 @@ final class MarkdownLinkUITests: FixtureUITestCase {
         tapEachLink(rightToLeft: true)
     }
 
+    /// Below the status bar and any bar under it, on every screen.
+    private static let safeTop: CGFloat = 100
+
+    /// Each link's tap point is on screen, where a finger could tap it; records where they are.
+    private func expectLinksOnScreen(_ when: String) {
+        let window = app.windows.firstMatch.frame
+        var frames = ["window \(window)"]
+        for (label, _) in links {
+            let frame = link(label).frame
+            frames.append("\(label): \(frame)")
+            XCTAssertGreaterThan(frame.minY, window.minY + Self.safeTop, "\(label) below the bars, \(when)")
+            XCTAssertLessThan(frame.maxY, window.maxY, "\(label) on screen, \(when)")
+        }
+        add(XCTAttachment(string: frames.joined(separator: "\n")))
+        add(XCTAttachment(screenshot: app.screenshot()))
+    }
+
     /// The layer over the links moves with the words.
     func testIssue218ALinksOpenAfterThePageScrollsAndTurns() {
         open()
         let window = app.windows.firstMatch
         let before = link("The guide").frame.minY
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-            .press(
-                forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
-                withVelocity: .slow, thenHoldForDuration: 0.5
-            )
+        // A fixed 40 pt, so the links stay on screen whatever its height.
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        start.press(
+            forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -40)), withVelocity: .slow,
+            thenHoldForDuration: 0.5
+        )
         // A tap while the page still moves only stops it, for any tap: hold still before letting go, then let it settle.
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        XCTAssertLessThan(link("The guide").frame.minY, before - 20, "the page scrolled")
+        XCTAssertLessThan(link("The guide").frame.minY, before - 10, "the page scrolled")
+        expectLinksOnScreen("after the scroll")
         tapEachLink()
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(opened.waitForExistence(timeout: 5))
         RunLoop.current.run(until: Date().addingTimeInterval(1))
+        expectLinksOnScreen("turned")
         tapEachLink(from: links.count)
     }
 }

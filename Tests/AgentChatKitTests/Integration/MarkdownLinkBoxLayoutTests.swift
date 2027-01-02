@@ -55,6 +55,25 @@ struct MarkdownLinkBoxLayoutTests {
         }
     }
 
+    @Test func issue218ATwoLinksToOneAddressKeepTheWordsBetweenThemUntappable() throws {
+        let capture = try boxes("See [one](https://example.com/same) and [two](https://example.com/same) here.",
+                                width: 600)
+        #expect(capture.boxes.count == 2)
+        let first = try #require(capture.boxes.first)
+        let second = try #require(capture.boxes.last)
+        #expect(second.rect.minX > first.rect.maxX + 15, "\" and \" is between them, in no box")
+    }
+
+    @Test func issue218AEmojiBeforeALinkMoveItsBoxAlongWithoutChangingIt() throws {
+        let plain = try #require(boxes("Read [the guide](https://example.com/guide).", width: 600).boxes.first)
+        for prefix in ["🧭 ", "👨‍👩‍👧 ", "🧭 👨‍👩‍👧 "] {
+            let moved = try #require(boxes("\(prefix)Read [the guide](https://example.com/guide).", width: 600)
+                .boxes.first)
+            #expect(moved.rect.minX > plain.rect.minX + 10, "after \(prefix)")
+            #expect(abs(moved.rect.width - plain.rect.width) < 1, "the same words, after \(prefix)")
+        }
+    }
+
     @Test func issue218AALinkThatWrapsHasABoxOnEachOfItsLines() throws {
         let capture = try boxes("See [a link long enough to wrap onto a second line](https://example.com/long).",
                                 width: 160)

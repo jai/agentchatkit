@@ -18,6 +18,16 @@ struct MarkdownLinkBoxTests {
         #expect(MarkdownLinkBox.links(in: AttributedString("No link here.")).isEmpty)
     }
 
+    @MainActor @Test func issue218AASecondOpeningOfTheSameAddressWithinHalfASecondIsDropped() {
+        let once = MarkdownLinkOnce()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        #expect(once.shouldOpen(guide, at: start))
+        #expect(!once.shouldOpen(guide, at: start.addingTimeInterval(0.3)), "the same tap, opened twice")
+        #expect(once.shouldOpen(more, at: start.addingTimeInterval(0.35)), "another link")
+        #expect(once.shouldOpen(guide, at: start.addingTimeInterval(0.4)), "back to the first, after another")
+        #expect(once.shouldOpen(guide, at: start.addingTimeInterval(1)), "a second tap, later")
+    }
+
     @Test func issue218AATapFindsTheLinkUnderItWithRoomForAFingerAndNothingBeside() {
         let boxes = [
             MarkdownLinkBox(rect: CGRect(x: 40, y: 0, width: 60, height: 16), url: guide),

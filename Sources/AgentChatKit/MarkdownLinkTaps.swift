@@ -29,6 +29,22 @@ struct MarkdownLinkBox: Equatable {
     }
 }
 
+/// One opening per tap. The layer over a link and SwiftUI's own link in the Text under it could both open the same
+/// address for one tap; today SwiftUI's stops at the layer, but that is its private behaviour. A second opening of the
+/// same address within half a second is dropped.
+@MainActor final class MarkdownLinkOnce {
+    static let window: TimeInterval = 0.5
+    private var last: (url: URL, at: Date)?
+
+    func shouldOpen(_ url: URL, at now: Date = .now) -> Bool {
+        if let last, last.url == url, now.timeIntervalSince(last.at) < Self.window {
+            return false
+        }
+        last = (url, now)
+        return true
+    }
+}
+
 extension Text.Layout {
     /// The box of each link's glyphs, line by line, offset by where SwiftUI placed the Text. `content` is what the Text
     /// draws; its runs say which characters are a link.
@@ -36,19 +52,23 @@ extension Text.Layout {
         let links = MarkdownLinkBox.links(in: content)
         guard !links.isEmpty, let first = lazy.flatMap({ $0.lazy.flatMap(\.characterIndices) }).min() else { return [] }
         var boxes: [MarkdownLinkBox] = []
+        /// Which link the last box is: two links to one address, with words between them, keep two boxes.
+        var lastLink: Int?
         for line in self {
             for run in line {
                 for slice in run {
                     guard let index = slice.characterIndices.first else { continue }
                     let offset = first.distance(to: index)
-                    guard let link = links.first(where: { $0.range.contains(offset) }) else { continue }
+                    guard let index = links.firstIndex(where: { $0.range.contains(offset) }) else { continue }
+                    let url = links[index].url
                     let rect = slice.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
                     // One box per link per line: the glyphs of a word run together.
-                    if let last = boxes.last, last.url == link.url, abs(last.rect.midY - rect.midY) < 1 {
-                        boxes[boxes.count - 1] = MarkdownLinkBox(rect: last.rect.union(rect), url: link.url)
+                    if let last = boxes.last, lastLink == index, abs(last.rect.midY - rect.midY) < 1 {
+                        boxes[boxes.count - 1] = MarkdownLinkBox(rect: last.rect.union(rect), url: url)
                     } else {
-                        boxes.append(MarkdownLinkBox(rect: rect, url: link.url))
+                        boxes.append(MarkdownLinkBox(rect: rect, url: url))
                     }
+                    lastLink = index
                 }
             }
         }
@@ -61,8 +81,9 @@ extension View {
     /// A tap on a link in selectable text opens it (jai/prhub#218). iPadOS lets the text selection take the tap before
     /// SwiftUI opens the link on some screens (an iPad Pro 13-inch, in every layout tried), so the tap did nothing. A
     /// layer over just the links' glyphs opens them through the environment's `openURL`. Everywhere else the touch
-    /// goes to the text as before, and on a link the text sees it too, so a long press and a drag still select. The
-    /// layer is hidden from accessibility: VoiceOver keeps the Text's own links and their rotor.
+    /// goes to the text as before: a long press beside a link selects. A press held on a link itself opens nothing and
+    /// doesn't select, because SwiftUI's hit testing stops at the layer; selection starts from the words around it.
+    /// The layer is hidden from accessibility: VoiceOver keeps the Text's own links and their rotor.
     @ViewBuilder func markdownLinkTaps(_ content: AttributedString, isOn: Bool) -> some View {
         if isOn, content.runs.contains(where: { $0.link != nil }) {
             modifier(MarkdownLinkTaps(content: content))
@@ -75,17 +96,26 @@ extension View {
 private struct MarkdownLinkTaps: ViewModifier {
     let content: AttributedString
     @Environment(\.openURL) private var openURL
+    @State private var once = MarkdownLinkOnce()
 
     func body(content text: Content) -> some View {
-        text.overlayPreferenceValue(Text.LayoutKey.self) { layouts in
-            GeometryReader { proxy in
-                MarkdownLinkTapLayer(
-                    boxes: layouts.flatMap { $0.layout.linkBoxes(for: content, at: proxy[$0.origin]) },
-                    openURL: openURL
-                )
+        let open = OpenURLAction { [openURL, once] url in
+            if once.shouldOpen(url) {
+                openURL(url)
             }
-            .accessibilityHidden(true)
+            return .handled
         }
+        text
+            .environment(\.openURL, open)
+            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                GeometryReader { proxy in
+                    MarkdownLinkTapLayer(
+                        boxes: layouts.flatMap { $0.layout.linkBoxes(for: content, at: proxy[$0.origin]) },
+                        openURL: open
+                    )
+                }
+                .accessibilityHidden(true)
+            }
     }
 }
 
@@ -115,7 +145,7 @@ final class MarkdownLinkTapView: UIView, UIGestureRecognizerDelegate {
         accessibilityElementsHidden = true
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.delegate = self
-        // A press held on a link is the text's: it selects, and the link doesn't open when the finger lifts.
+        // A press held on a link doesn't open it when the finger lifts.
         let press = UILongPressGestureRecognizer()
         press.delegate = self
         tap.require(toFail: press)
@@ -139,8 +169,7 @@ final class MarkdownLinkTapView: UIView, UIGestureRecognizerDelegate {
         openURL?(url)
     }
 
-    // The text's own selection recognizers see the same touch: a long press or a drag that starts on a link selects.
-    // The press here only holds the tap back.
+    // The press here only holds the tap back, and a page's scrolling starts from a link as from any word.
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool {
